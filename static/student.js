@@ -35,6 +35,7 @@ const state = {
     group: null,
     substitutions: [],
     upcoming: [],
+    today: null,
 };
 
 const $ = (selector) => document.querySelector(selector);
@@ -156,42 +157,6 @@ function fillGroups() {
     }
 }
 
-function renderMeta() {
-    const node = $("#group-meta");
-    if (!state.group) {
-        node.classList.add("hidden");
-        node.innerHTML = "";
-        return;
-    }
-
-    const bits = [
-        state.group.speciality || null,
-        state.group.course ? `${state.group.course} курс` : null,
-        `${state.week}-я неделя`,
-    ].filter(Boolean);
-
-    node.classList.remove("hidden");
-    node.innerHTML = `
-        <strong>${esc(state.group.name)}</strong>
-        <span>${esc(bits.join(" · "))}</span>
-    `;
-}
-
-function lessonWord(count) {
-    const n = count % 100;
-    const n1 = count % 10;
-    if (n > 10 && n < 20) {
-        return "занятий";
-    }
-    if (n1 === 1) {
-        return "занятие";
-    }
-    if (n1 > 1 && n1 < 5) {
-        return "занятия";
-    }
-    return "занятий";
-}
-
 function sheetsForDay(day) {
     return (state.substitutions || []).filter(
         (sheet) => Number(sheet.week) === Number(state.week) && Number(sheet.weekday) === day,
@@ -303,8 +268,9 @@ function renderSchedule() {
         }
     });
 
+    const todayWeekday = Number(state.today && state.today.weekday);
     const parts = [];
-    for (let day = 1; day <= 6; day += 1) {
+    scheduleDayOrder().forEach((day) => {
         const lessons = byDay
             .get(day)
             .slice()
@@ -329,21 +295,24 @@ function renderSchedule() {
                 });
             });
         });
-        if (!items.length) {
-            continue;
+        const isToday = day === todayWeekday;
+        if (!items.length && !isToday) {
+            return;
         }
         items.sort((a, b) => a.period - b.period);
+        const body = items.length
+            ? items.map((item) => item.html).join("")
+            : `<p class="day-empty">Занятий нет</p>`;
 
         parts.push(`
-            <section class="day-block">
+            <section class="day-block${isToday ? " is-today" : ""}">
                 <header class="day-head">
-                    <b>${esc(DAYS[day - 1])}</b>
-                    <span>${items.length} ${lessonWord(items.length)}</span>
+                    <b>${esc(dayHeading(day))}</b>
                 </header>
-                <div class="day-lessons">${items.map((item) => item.html).join("")}</div>
+                <div class="day-lessons">${body}</div>
             </section>
         `);
-    }
+    });
 
     const empty = `<div class="empty-state"><p>На эту неделю занятий нет.</p></div>`;
     root.innerHTML = parts.length ? parts.join("") : empty;
@@ -356,7 +325,6 @@ async function loadSchedule() {
         state.lessons = [];
         state.substitutions = [];
         state.upcoming = [];
-        renderMeta();
         renderSchedule();
         return;
     }
@@ -372,7 +340,6 @@ async function loadSchedule() {
         state.lessons = data.lessons || [];
         state.substitutions = data.substitutions || [];
         state.upcoming = data.upcoming_substitutions || [];
-        renderMeta();
         renderSchedule();
         document.title = `Расписание ${data.group.name} — НСМК`;
     } catch (error) {
@@ -380,9 +347,54 @@ async function loadSchedule() {
         state.lessons = [];
         state.substitutions = [];
         state.upcoming = [];
-        renderMeta();
         root.innerHTML = `<div class="error-state">${esc(error.message)}</div>`;
     }
+}
+
+function scheduleDayOrder() {
+    const weekday = Number(state.today && state.today.weekday);
+    if (weekday < 1 || weekday > 6) {
+        return [1, 2, 3, 4, 5, 6];
+    }
+    const order = [];
+    for (let offset = 0; offset < 6; offset += 1) {
+        order.push(((weekday - 1 + offset) % 6) + 1);
+    }
+    return order;
+}
+
+function dayHeading(day) {
+    const today = state.today;
+    const name = DAYS[day - 1];
+    if (!today || Number(today.weekday) !== day) {
+        return name;
+    }
+    const currentWeek = today.week == null
+        ? Number(state.week) === 1
+        : Number(today.week) === Number(state.week);
+    if (currentWeek && today.date_label) {
+        return `${today.weekday_label}, ${today.date_label}`;
+    }
+    return today.weekday_label || name;
+}
+
+function applyWeekFromCalendar(data) {
+    const week = data && (data.week === 1 || data.week === 2) ? data.week : 1;
+    state.week = week;
+    document.querySelectorAll(".week-btn").forEach((button) => {
+        button.classList.toggle("active", Number(button.dataset.week) === week);
+    });
+}
+
+async function loadCalendar() {
+    if (!state.subdivisionId) {
+        state.today = null;
+        applyWeekFromCalendar(null);
+        return;
+    }
+    const data = await api(queryWithSubdivision("/api/public/calendar"));
+    state.today = data;
+    applyWeekFromCalendar(data);
 }
 
 function setWeek(week) {
@@ -453,6 +465,7 @@ async function setSubdivision(subdivisionId) {
         localStorage.removeItem(SUBDIVISION_KEY);
     }
     $("#subdivision-select").value = state.subdivisionId;
+    await loadCalendar();
     state.groups = state.subdivisionId
         ? await api(queryWithSubdivision("/api/public/groups"))
         : [];
@@ -544,6 +557,14 @@ async function init() {
             setWeek(Number(button.dataset.week));
         });
     });
+
+    try {
+        await loadCalendar();
+    } catch (error) {
+        $("#schedule-root").innerHTML =
+            `<div class="error-state">${esc(error.message)}</div>`;
+        return;
+    }
 
     if (state.groupId) {
         $("#group-select").value = state.groupId;

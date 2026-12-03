@@ -10,6 +10,7 @@ from app.services.accounts import (
     list_editors,
     list_subdivisions,
     rename_subdivision,
+    set_week1_monday,
     update_editor,
 )
 from app.services.scope import accessible_subdivisions, require_admin, require_login
@@ -54,13 +55,21 @@ def edit_subdivision(subdivision_id):
     if error:
         return error
     data = request.get_json(silent=True) or {}
-    try:
-        ok, message = rename_subdivision(subdivision_id, data.get("name"))
-    except sqlite3.IntegrityError as exc:
-        return _integrity(exc)
-    if not ok:
-        status = 404 if message == "Подразделение не найдено." else 400
-        return jsonify({"error": message}), status
+    if "name" not in data and "week1_monday" not in data:
+        return jsonify({"error": "Нечего сохранять."}), 400
+    if "name" in data:
+        try:
+            ok, message = rename_subdivision(subdivision_id, data.get("name"))
+        except sqlite3.IntegrityError as exc:
+            return _integrity(exc)
+        if not ok:
+            status = 404 if message == "Подразделение не найдено." else 400
+            return jsonify({"error": message}), status
+    if "week1_monday" in data:
+        ok, message = set_week1_monday(subdivision_id, data.get("week1_monday"))
+        if not ok:
+            status = 404 if message == "Подразделение не найдено." else 400
+            return jsonify({"error": message}), status
     return jsonify({"ok": True})
 
 

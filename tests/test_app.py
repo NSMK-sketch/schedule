@@ -7,7 +7,7 @@ import sqlite3
 import tempfile
 import time
 import unittest
-from datetime import timedelta
+from datetime import date, timedelta
 from unittest.mock import patch
 from urllib.parse import quote
 
@@ -780,6 +780,66 @@ class ScheduleAppTestCase(unittest.TestCase):
         )
         self.assertEqual(renamed.status_code, 200)
         self.assertEqual(renamed.get_json()["name"], "Новое имя")
+
+    def test_week1_monday_is_a_monday_and_weeks_alternate(self):
+        from app.services.calendar import academic_week
+
+        anchor = date(2026, 11, 30)
+        self.assertEqual(academic_week(date(2026, 12, 3), anchor), 1)
+        self.assertEqual(academic_week(date(2026, 12, 6), anchor), 1)
+        self.assertEqual(academic_week(date(2026, 12, 7), anchor), 2)
+        self.assertEqual(academic_week(date(2026, 11, 23), anchor), 2)
+        self.assertIsNone(academic_week(date(2026, 12, 3), None))
+
+        self._login_admin()
+        rejected = self.client.put(
+            "/api/subdivisions/1",
+            json={"week1_monday": "2026-12-02"},
+        )
+        self.assertEqual(rejected.status_code, 400)
+        self.assertEqual(rejected.get_json()["error"], "Укажите понедельник.")
+
+        saved = self.client.put(
+            "/api/subdivisions/1",
+            json={"week1_monday": "2026-11-30"},
+        )
+        self.assertEqual(saved.status_code, 200, saved.get_json())
+        listed = self.client.get("/api/subdivisions").get_json()
+        own = next(item for item in listed if item["id"] == 1)
+        self.assertEqual(own["week1_monday"], "2026-11-30")
+
+        with patch("app.services.calendar.school_today", return_value=date(2026, 12, 3)):
+            thursday = self.client.get("/api/public/calendar?subdivision_id=1")
+        self.assertEqual(thursday.status_code, 200, thursday.get_json())
+        self.assertEqual(thursday.get_json()["weekday"], 4)
+        self.assertEqual(thursday.get_json()["weekday_label"], "Четверг")
+        self.assertEqual(thursday.get_json()["date_label"], "3 декабря")
+        self.assertEqual(thursday.get_json()["week"], 1)
+
+        with patch("app.services.calendar.school_today", return_value=date(2026, 12, 6)):
+            sunday = self.client.get("/api/public/calendar?subdivision_id=1").get_json()
+        self.assertEqual(sunday["weekday"], 7)
+        self.assertEqual(sunday["week"], 1)
+
+        with patch("app.services.calendar.school_today", return_value=date(2026, 12, 7)):
+            next_week = self.client.get("/api/public/calendar?subdivision_id=1").get_json()
+        self.assertEqual(next_week["week"], 2)
+
+        with patch("app.services.calendar.school_today", return_value=date(2026, 11, 23)):
+            before = self.client.get("/api/public/calendar?subdivision_id=1").get_json()
+        self.assertEqual(before["week"], 2)
+
+        cleared = self.client.put("/api/subdivisions/1", json={"week1_monday": ""})
+        self.assertEqual(cleared.status_code, 200, cleared.get_json())
+        with patch("app.services.calendar.school_today", return_value=date(2026, 12, 3)):
+            empty = self.client.get("/api/public/calendar?subdivision_id=1").get_json()
+        self.assertIsNone(empty["week"])
+        self.assertEqual(empty["weekday_label"], "Четверг")
+
+        page = self.client.get("/").get_data(as_text=True)
+        self.assertIn('id="today-banner"', page)
+        teacher = self.client.get("/teacher").get_data(as_text=True)
+        self.assertIn('id="today-banner"', teacher)
 
 
 def _sign_init_data(token, pairs):

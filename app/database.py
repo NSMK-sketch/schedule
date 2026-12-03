@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS app_settings (
 CREATE TABLE IF NOT EXISTS subdivisions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE,
-    notify_chat_id TEXT NOT NULL DEFAULT ''
+    notify_chat_id TEXT NOT NULL DEFAULT '',
+    week1_monday TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS user_subdivisions (
@@ -298,6 +299,8 @@ def _migrate_schema(db):
         )
 
     _migrate_subdivisions(db)
+    if _columns(db, "subdivisions"):
+        _ensure_column(db, "subdivisions", "week1_monday", "TEXT NOT NULL DEFAULT ''")
 
 
 DEFAULT_SUBDIVISION_NAME = "НСМК"

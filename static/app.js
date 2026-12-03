@@ -196,7 +196,39 @@ async function apiUpload(url, formData) {
 
 let pendingForceAction = null;
 
+function clearLessonError() {
+    const node = $("#lesson-error");
+    if (node) {
+        node.textContent = "";
+        node.classList.add("hidden");
+    }
+    $("#lesson-force-button")?.classList.add("hidden");
+    pendingForceAction = null;
+}
+
+function showLessonError(message, forceAction = null) {
+    const node = $("#lesson-error");
+    if (!node) {
+        return false;
+    }
+    pendingForceAction = forceAction;
+    node.textContent = String(message || "").replace(/^Конфликт:\s*/, "");
+    node.classList.remove("hidden");
+    $("#lesson-force-button")?.classList.toggle("hidden", !forceAction);
+    return true;
+}
+
 function toast(message, type = "success") {
+    const lessonDialog = $("#lesson-dialog");
+    if (type === "error" && lessonDialog?.open) {
+        if (String(message).startsWith("Конфликт:")) {
+            showConflictDialog(message);
+            return;
+        }
+        if (showLessonError(message)) {
+            return;
+        }
+    }
     if (type === "error" && String(message).startsWith("Конфликт:")) {
         showConflictDialog(message);
         return;
@@ -212,6 +244,11 @@ function toast(message, type = "success") {
 
 
 function showConflictDialog(message, forceAction = null) {
+    const lessonDialog = $("#lesson-dialog");
+    if (lessonDialog?.open && showLessonError(message, forceAction)) {
+        return;
+    }
+
     const dialog = $("#conflict-dialog");
     if (!dialog) {
         return;
@@ -261,6 +298,10 @@ async function forcePlaceDespiteConflict() {
         }
         await reloadBoard();
     } catch (error) {
+        if ($("#lesson-dialog")?.open) {
+            showLessonError(error.message, action);
+            return;
+        }
         toast(error.message, "error");
     }
 }
@@ -1435,6 +1476,7 @@ function openLesson(lesson = {}) {
     }
 
     $("#lesson-form").reset();
+    clearLessonError();
     $("#lesson-id").value = lesson.id || "";
     $("#lesson-dialog-title").textContent = lesson.id
         ? "Редактировать занятие"
@@ -1478,6 +1520,7 @@ function openLesson(lesson = {}) {
 
 async function saveLesson(event) {
     event.preventDefault();
+    clearLessonError();
 
     if (!canEdit()) {
         toast("Изменять расписание может только администратор.", "error");
@@ -2861,9 +2904,16 @@ function renderAccounts() {
         subdivisionList.innerHTML = subdivisions
             .map(
                 (item) => `
-                <div class="accounts-row">
-                    <span>${esc(item.name)}</span>
+                <div class="accounts-row accounts-row-week">
+                    <div>
+                        <span>${esc(item.name)}</span>
+                        <label class="accounts-week">
+                            Понедельник, с которого начинается 1-я неделя
+                            <input type="date" data-week1-monday="${item.id}" value="${esc(item.week1_monday || "")}">
+                        </label>
+                    </div>
                     <span>
+                        <button type="button" class="button button-primary" data-save-week="${item.id}">Сохранить неделю</button>
                         <button type="button" class="button button-secondary" data-rename-subdivision="${item.id}">Переименовать</button>
                         <button type="button" class="button button-danger" data-delete-subdivision="${item.id}">Удалить</button>
                     </span>
@@ -2969,12 +3019,21 @@ function setup() {
     $("#editor-form")?.addEventListener("submit", saveEditor);
     $("#editor-reset")?.addEventListener("click", resetEditorForm);
     $("#accounts-view")?.addEventListener("click", async (event) => {
+        const saveWeekId = event.target.closest("[data-save-week]")?.dataset.saveWeek;
         const renameId = event.target.closest("[data-rename-subdivision]")?.dataset.renameSubdivision;
         const deleteSubdivisionId = event.target.closest("[data-delete-subdivision]")?.dataset.deleteSubdivision;
         const editId = event.target.closest("[data-edit-editor]")?.dataset.editEditor;
         const deleteEditorId = event.target.closest("[data-delete-editor]")?.dataset.deleteEditor;
         try {
-            if (renameId) {
+            if (saveWeekId) {
+                const input = document.querySelector(`[data-week1-monday="${saveWeekId}"]`);
+                await api(`/api/subdivisions/${saveWeekId}`, {
+                    method: "PUT",
+                    body: JSON.stringify({ week1_monday: input ? input.value : "" }),
+                });
+                await loadAccounts();
+                toast("Неделя сохранена.");
+            } else if (renameId) {
                 const current = (state.accountSubdivisions || []).find(
                     (item) => String(item.id) === renameId,
                 );
@@ -3059,6 +3118,10 @@ function setup() {
     $("#delete-lesson-button").addEventListener("click", deleteCurrentLesson);
 
     $("#conflict-force-button")?.addEventListener("click", (event) => {
+        event.preventDefault();
+        forcePlaceDespiteConflict();
+    });
+    $("#lesson-force-button")?.addEventListener("click", (event) => {
         event.preventDefault();
         forcePlaceDespiteConflict();
     });

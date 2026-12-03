@@ -17,19 +17,27 @@ body {
 }
 
 .print-toolbar button {
-    padding: 8px 16px;
-    border: none;
+    min-height: 34px;
+    padding: 6px 12px;
+    border: 1px solid #2878d6;
     background: #2878d6;
     color: #fff;
-    border-radius: 8px;
+    border-radius: 4px;
     cursor: pointer;
     font-size: 14px;
+    font-weight: 600;
+}
+
+.print-toolbar button:focus-visible {
+    outline: 2px solid #2878d6;
+    outline-offset: 1px;
 }
 
 .print-toolbar a {
-    color: #64748b;
+    color: #5c6370;
     text-decoration: none;
     font-size: 14px;
+    font-weight: 600;
 }
 
 .print-header h1 {

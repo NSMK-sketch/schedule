@@ -1,52 +1,57 @@
 :root {
-    --bg: #f3f7fb;
+    color-scheme: light;
+    --bg: #f4f5f7;
     --surface: #ffffff;
-    --surface-2: #f7f9fc;
-    --surface-hover: #eef4fb;
-    --surface-muted: #e8eef6;
-    --soft: #edf3f9;
-    --border: #d8e1ec;
-    --text: #172033;
-    --muted: #65748a;
+    --surface-2: #f6f7f8;
+    --surface-hover: #eceef1;
+    --surface-muted: #e8eaee;
+    --soft: #f0f1f4;
+    --border: #d5d8de;
+    --text: #1a1c21;
+    --muted: #5c6370;
     --primary: #2878d6;
     --primary-2: #1765bd;
-    --danger: #d94b5c;
+    --danger: #c93b4d;
     --sidebar: #ffffff;
-    --sidebar-2: #edf4fb;
-    --sidebar-text: #24344d;
-    --sidebar-muted: #667891;
-    --shadow: 0 12px 34px rgba(31, 58, 88, 0.10);
-    --radius: 12px;
-    --scroll-size: 11px;
-    --scroll-thumb: #7aa7de;
-    --scroll-thumb-hover: var(--primary);
-    --scroll-track: var(--soft);
-    --day-band: #e3eef9;
+    --sidebar-2: #f3f4f6;
+    --sidebar-text: #1a1c21;
+    --sidebar-muted: #5c6370;
+    --shadow: none;
+    --radius: 4px;
+    --scroll-size: 10px;
+    --scroll-thumb: #b7bcc6;
+    --scroll-thumb-hover: #8b919c;
+    --scroll-track: transparent;
+    --day-band: #f0f1f4;
+}
+
+html[data-theme="light"] {
+    color-scheme: light;
 }
 
 html[data-theme="dark"] {
     color-scheme: dark;
-    --bg: #0b1220;
-    --surface: #111a2b;
-    --surface-2: #172235;
-    --surface-hover: #1c2a40;
-    --surface-muted: #152033;
-    --soft: #1b2940;
-    --border: #2b3a52;
-    --text: #f8fafc;
-    --muted: #aab7ca;
-    --primary: #5b95ff;
-    --primary-2: #3b78e8;
-    --danger: #ef6673;
-    --sidebar: #0a1322;
-    --sidebar-2: #17263c;
-    --sidebar-text: #f1f5fb;
-    --sidebar-muted: #aabbd2;
-    --shadow: 0 14px 38px rgba(0, 0, 0, 0.30);
-    --scroll-thumb: #4a6fa3;
-    --scroll-thumb-hover: var(--primary);
-    --scroll-track: var(--soft);
-    --day-band: #1a2d48;
+    --bg: #1c1d21;
+    --surface: #25262b;
+    --surface-2: #2c2d33;
+    --surface-hover: #32333a;
+    --surface-muted: #2a2b31;
+    --soft: #26272c;
+    --border: #3c3d44;
+    --text: #e6e6e9;
+    --muted: #b0b0b8;
+    --primary: #8eadd4;
+    --primary-2: #7499c4;
+    --danger: #e07a84;
+    --sidebar: #1c1d21;
+    --sidebar-2: #2c2d33;
+    --sidebar-text: #e6e6e9;
+    --sidebar-muted: #b0b0b8;
+    --shadow: none;
+    --scroll-thumb: #5a5b63;
+    --scroll-thumb-hover: #8eadd4;
+    --scroll-track: transparent;
+    --day-band: #26272c;
 }
 
 
@@ -86,7 +91,6 @@ html[data-theme="dark"] {
 html,
 body {
     min-height: 100%;
-    color-scheme: dark;
 }
 
 
@@ -94,7 +98,7 @@ body {
     margin: 0;
     background: var(--bg);
     color: var(--text);
-    font: 16px/1.45 "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    font: 14px/1.4 "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
 }
@@ -130,11 +134,10 @@ button {
 
 .login-card {
     width: min(440px, 100%);
-    padding: 34px;
+    padding: 24px;
     border: 1px solid var(--border);
-    border-radius: 20px;
+    border-radius: var(--radius);
     background: var(--surface);
-    box-shadow: 0 24px 70px rgba(28, 43, 70, 0.14);
 }
 
 .brand {
@@ -148,11 +151,11 @@ button {
     height: 44px;
     display: grid;
     place-items: center;
-    border-radius: 10px;
+    border-radius: var(--radius);
     background: var(--primary);
     color: #fff;
-    font-size: 20px;
-    font-weight: 900;
+    font-size: 18px;
+    font-weight: 600;
 }
 
 .brand strong {
@@ -172,18 +175,16 @@ button {
 }
 
 .eyebrow {
-    margin-bottom: 6px;
-    color: var(--primary);
-    font-size: 10px;
-    font-weight: 900;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
+    margin-bottom: 4px;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
 }
 
 .login-card h1 {
-    margin: 0 0 7px;
-    font-size: 29px;
-    letter-spacing: -0.04em;
+    margin: 0 0 6px;
+    font-size: 22px;
+    font-weight: 600;
 }
 
 .login-card p {
@@ -198,19 +199,19 @@ button {
 
 label {
     display: grid;
-    gap: 6px;
+    gap: 4px;
     font-size: 12px;
-    font-weight: 750;
+    font-weight: 600;
 }
 
 input,
 select,
 textarea {
     width: 100%;
-    min-height: 41px;
-    padding: 8px 10px;
+    min-height: 34px;
+    padding: 6px 8px;
     border: 1px solid var(--border);
-    border-radius: 9px;
+    border-radius: var(--radius);
     outline: none;
     background: var(--surface);
     color: var(--text);
@@ -218,17 +219,19 @@ textarea {
 
 input:focus,
 select:focus,
-textarea:focus {
+textarea:focus,
+button:focus-visible {
     border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgba(49, 94, 234, 0.1);
+    outline: 2px solid var(--primary);
+    outline-offset: 1px;
 }
 
 .button {
-    min-height: 39px;
-    padding: 7px 13px;
+    min-height: 34px;
+    padding: 6px 12px;
     border: 1px solid transparent;
-    border-radius: 9px;
-    font-weight: 800;
+    border-radius: var(--radius);
+    font-weight: 600;
 }
 
 .button-primary {
@@ -265,7 +268,7 @@ textarea:focus {
     height: 38px;
     padding: 0;
     border: 1px solid var(--border);
-    border-radius: 9px;
+    border-radius: var(--radius);
     background: var(--surface);
     color: var(--text);
 }
@@ -381,9 +384,9 @@ textarea:focus {
     padding: 8px 12px 4px;
     color: var(--sidebar-muted);
     font-size: 12px;
-    font-weight: 800;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
 }
 
 .side-accordion {
@@ -393,12 +396,12 @@ textarea:focus {
     gap: 10px;
     padding: 11px 12px;
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--radius);
     background: transparent;
     color: var(--sidebar-muted);
     text-align: left;
     font-size: 14px;
-    font-weight: 800;
+    font-weight: 600;
 }
 
 .side-accordion:hover,
@@ -430,12 +433,12 @@ textarea:focus {
     text-decoration: none;
     padding: 11px 12px;
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--radius);
     background: transparent;
     color: var(--sidebar-muted);
     text-align: left;
     font-size: 14px;
-    font-weight: 800;
+    font-weight: 600;
 }
 
 .side-link-sub {
@@ -455,11 +458,11 @@ textarea:focus {
     margin-left: auto;
     min-width: 22px;
     padding: 1px 6px;
-    border-radius: 999px;
+    border-radius: var(--radius);
     background: rgba(127, 146, 170, 0.18);
     color: var(--sidebar-muted);
     font-size: 12px;
-    font-weight: 800;
+    font-weight: 600;
     text-align: center;
 }
 
@@ -487,11 +490,11 @@ textarea:focus {
     min-height: 34px;
     padding: 6px 12px;
     border: 1px solid var(--border);
-    border-radius: 999px;
+    border-radius: var(--radius);
     background: var(--surface);
     color: var(--muted);
     font-size: 13px;
-    font-weight: 800;
+    font-weight: 600;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -522,7 +525,7 @@ textarea:focus {
     margin-bottom: 10px;
     padding: 10px 14px;
     border: 1px solid rgba(234, 179, 8, 0.45);
-    border-radius: 10px;
+    border-radius: var(--radius);
     background: rgba(234, 179, 8, 0.12);
 }
 
@@ -554,7 +557,7 @@ textarea:focus {
     margin-bottom: 4px;
     color: var(--muted);
     font-size: 12px;
-    font-weight: 800;
+    font-weight: 600;
 }
 
 .draft-source-option {
@@ -572,7 +575,7 @@ textarea:focus {
 
 .drafts-table-wrap {
     border-top: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius);
 }
 
 .draft-name {
@@ -580,7 +583,7 @@ textarea:focus {
     border: 0;
     background: transparent;
     color: var(--text);
-    font-weight: 800;
+    font-weight: 600;
     text-align: left;
 }
 
@@ -598,7 +601,7 @@ textarea:focus {
     gap: 4px;
     padding: 3px;
     border: 1px solid var(--border);
-    border-radius: 9px;
+    border-radius: var(--radius);
     background: var(--sidebar-2);
 }
 
@@ -621,11 +624,11 @@ textarea:focus {
     margin-top: 4px;
     padding: 0 10px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius);
     background: transparent;
     color: var(--sidebar-text);
     font-size: 13px;
-    font-weight: 800;
+    font-weight: 600;
     text-align: left;
 }
 
@@ -656,7 +659,7 @@ textarea:focus {
 .side-teachers-title span {
     color: var(--sidebar-muted);
     font-size: 12px;
-    font-weight: 800;
+    font-weight: 600;
     letter-spacing: 0;
     text-transform: none;
 }
@@ -672,7 +675,7 @@ textarea:focus {
     margin-bottom: 4px;
     padding: 0 8px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius);
     background: var(--sidebar-2);
     color: var(--sidebar-muted);
 }
@@ -707,7 +710,7 @@ textarea:focus {
 
 .side-teachers-list .teacher-item b {
     font-size: 13px;
-    font-weight: 800;
+    font-weight: 600;
     line-height: 1.25;
     letter-spacing: 0;
 }
@@ -721,7 +724,7 @@ textarea:focus {
 .side-teachers-list .teacher-avatar {
     width: 34px;
     height: 34px;
-    border-radius: 8px;
+    border-radius: var(--radius);
     font-size: 11px;
 }
 
@@ -749,12 +752,12 @@ textarea:focus {
     min-height: 28px;
     padding: 4px 8px;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--radius);
     background: transparent;
     color: var(--sidebar-muted);
     font-size: 11px;
     font-weight: 700;
-    letter-spacing: 0.04em;
+    letter-spacing: 0;
     opacity: 0.55;
     cursor: pointer;
 }
@@ -769,11 +772,11 @@ textarea:focus {
     width: 100%;
     min-height: 38px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius);
     background: transparent;
     color: var(--sidebar-muted);
     font-size: 13px;
-    font-weight: 800;
+    font-weight: 600;
 }
 
 .max-settings-actions {
@@ -810,7 +813,7 @@ textarea:focus {
     display: flex;
     gap: 2px;
     padding: 3px;
-    border-radius: 9px;
+    border-radius: var(--radius);
     background: var(--surface);
     border: 1px solid var(--border);
 }
@@ -819,11 +822,11 @@ textarea:focus {
     min-height: 33px;
     padding: 6px 12px;
     border: 0;
-    border-radius: 7px;
+    border-radius: var(--radius);
     background: transparent;
     color: var(--muted);
     font-size: 11px;
-    font-weight: 900;
+    font-weight: 600;
 }
 
 .week-button.active {
@@ -834,7 +837,7 @@ textarea:focus {
 .current-week-label {
     color: var(--muted);
     font-size: 11px;
-    font-weight: 800;
+    font-weight: 600;
 }
 
 .search-field,
@@ -853,19 +856,19 @@ textarea:focus {
 .search-field input,
 .teacher-search input {
     min-height: 35px;
-    border-radius: 8px;
+    border-radius: var(--radius);
     font-size: 11px;
 }
 
 .readonly-hint {
     margin-bottom: 10px;
-    padding: 9px 11px;
-    border: 1px solid #d7e2ff;
-    border-radius: 8px;
-    background: #f1f5ff;
-    color: #4561a8;
-    font-size: 11px;
-    font-weight: 700;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--soft);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
 }
 
 .dashboard-grid {
@@ -878,7 +881,7 @@ textarea:focus {
 .schedule-panel,
 .teachers-panel {
     border: 1px solid var(--border);
-    border-radius: 11px;
+    border-radius: var(--radius);
     background: var(--surface);
     box-shadow: var(--shadow);
 }
@@ -943,25 +946,25 @@ textarea:focus {
 }
 
 .schedule-wrap.edge-scroll-left {
-    box-shadow: inset 28px 0 18px -14px rgba(40, 120, 214, 0.35);
+    box-shadow: inset 2px 0 0 var(--border);
 }
 
 .schedule-wrap.edge-scroll-right {
-    box-shadow: inset -28px 0 18px -14px rgba(40, 120, 214, 0.35);
+    box-shadow: inset -2px 0 0 var(--border);
 }
 
 .schedule-wrap.edge-scroll-left.edge-scroll-right {
     box-shadow:
-        inset 28px 0 18px -14px rgba(40, 120, 214, 0.35),
-        inset -28px 0 18px -14px rgba(40, 120, 214, 0.35);
+        inset 2px 0 0 var(--border),
+        inset -2px 0 0 var(--border);
 }
 
 .schedule-wrap.edge-scroll-top {
-    box-shadow: inset 0 28px 18px -14px rgba(40, 120, 214, 0.28);
+    box-shadow: inset 0 2px 0 var(--border);
 }
 
 .schedule-wrap.edge-scroll-bottom {
-    box-shadow: inset 0 -28px 18px -14px rgba(40, 120, 214, 0.28);
+    box-shadow: inset 0 -2px 0 var(--border);
 }
 
 .schedule {
@@ -994,7 +997,7 @@ textarea:focus {
     background: var(--soft);
     color: var(--text);
     font-size: 12px;
-    font-weight: 900;
+    font-weight: 600;
     text-align: center;
 }
 
@@ -1004,7 +1007,7 @@ textarea:focus {
     position: sticky;
     left: 0;
     z-index: 3;
-    box-shadow: 4px 0 8px rgba(15, 23, 42, 0.06);
+    box-shadow: none;
 }
 
 .schedule-head .head-day {
@@ -1091,8 +1094,8 @@ textarea:focus {
 }
 
 .schedule-cell.drag-over {
-    background: rgba(49, 94, 234, 0.07);
-    box-shadow: inset 0 0 0 2px rgba(49, 94, 234, 0.18);
+    background: var(--surface-hover);
+    box-shadow: inset 0 0 0 1px var(--primary);
 }
 
 /* При поиске/фильтрах: пустые колонки скрыты в JS, пустые ячейки — компактные */
@@ -1134,9 +1137,8 @@ textarea:focus {
     overflow: hidden;
     border: 1px solid var(--border);
     border-left: 4px solid var(--lesson-color);
-    border-radius: 7px;
+    border-radius: var(--radius);
     background: var(--surface-2);
-    box-shadow: 0 2px 6px rgba(35, 55, 90, 0.05);
 }
 
 .lesson-card[draggable="true"] {
@@ -1146,7 +1148,7 @@ textarea:focus {
 .lesson-teacher {
     color: var(--text);
     font-size: 14px;
-    font-weight: 800;
+    font-weight: 600;
     line-height: 1.25;
     letter-spacing: 0.01em;
 }
@@ -1220,7 +1222,7 @@ textarea:focus {
     min-width: 160px;
     padding: 0 10px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius);
     background: var(--surface-2);
     color: var(--muted);
 }
@@ -1248,7 +1250,7 @@ textarea:focus {
     min-height: 34px;
     padding: 5px 10px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius);
     background: var(--surface-2);
     color: var(--text);
     font-size: 14px;
@@ -1275,7 +1277,7 @@ textarea:focus {
     min-height: 31px;
     padding: 5px 10px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius);
     background: var(--surface-2);
     color: var(--text);
     font-size: 12px;
@@ -1292,7 +1294,7 @@ textarea:focus {
     margin: 0;
     padding: 4px 8px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius);
     background: var(--surface-2);
     min-height: 31px;
 }
@@ -1300,9 +1302,9 @@ textarea:focus {
 .course-filters-label {
     color: var(--muted);
     font-size: 12px;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
+    font-weight: 600;
+    text-transform: none;
+    letter-spacing: 0;
     margin-right: 2px;
 }
 
@@ -1312,9 +1314,9 @@ textarea:focus {
     gap: 4px;
     margin: 0;
     padding: 2px 6px;
-    border-radius: 6px;
+    border-radius: var(--radius);
     font-size: 13px;
-    font-weight: 800;
+    font-weight: 600;
     color: var(--text);
     cursor: pointer;
     user-select: none;
@@ -1367,7 +1369,7 @@ textarea:focus {
 }
 
 .teacher-item {
-    border-radius: 8px;
+    border-radius: var(--radius);
 }
 
 .teacher-item:hover {
@@ -1411,7 +1413,7 @@ textarea:focus {
 .teacher-subject-draggable {
     padding: 7px 9px;
     border: 1px solid var(--border);
-    border-radius: 7px;
+    border-radius: var(--radius);
     background: var(--surface-2);
     color: var(--text);
     font-size: 12px;
@@ -1435,11 +1437,11 @@ textarea:focus {
     flex: 0 0 auto;
     display: grid;
     place-items: center;
-    border-radius: 8px;
+    border-radius: var(--radius);
     background: var(--teacher-color);
     color: #fff;
     font-size: 11px;
-    font-weight: 900;
+    font-weight: 600;
 }
 
 .teacher-item b,
@@ -1469,7 +1471,7 @@ textarea:focus {
 
 .schedule-help span {
     color: var(--text);
-    font-weight: 800;
+    font-weight: 600;
 }
 
 /* Directories — GLPI-like list */
@@ -1493,7 +1495,7 @@ textarea:focus {
 
 .glpi-breadcrumb strong {
     color: var(--text);
-    font-weight: 800;
+    font-weight: 600;
 }
 
 .glpi-header-main {
@@ -1513,8 +1515,8 @@ textarea:focus {
 
 .glpi-header-main h2 {
     margin: 0;
-    font-size: 24px;
-    letter-spacing: -0.02em;
+    font-size: 18px;
+    font-weight: 600;
 }
 
 .glpi-header-main p {
@@ -1531,7 +1533,7 @@ textarea:focus {
     margin-bottom: 10px;
     padding: 10px 12px;
     border: 1px solid var(--border);
-    border-radius: 10px 10px 0 0;
+    border-radius: var(--radius) var(--radius) 0 0;
     background: var(--surface);
 }
 
@@ -1542,7 +1544,7 @@ textarea:focus {
     min-width: min(360px, 100%);
     padding: 0 10px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius);
     background: var(--surface-2);
     color: var(--muted);
 }
@@ -1566,7 +1568,7 @@ textarea:focus {
 .glpi-table-wrap {
     border: 1px solid var(--border);
     border-top: 0;
-    border-radius: 0 0 10px 10px;
+    border-radius: 0 0 var(--radius) var(--radius);
     background: var(--surface);
     overflow: auto;
     box-shadow: var(--shadow);
@@ -1593,9 +1595,9 @@ textarea:focus {
     background: var(--soft);
     color: var(--muted);
     font-size: 11px;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
+    font-weight: 600;
+    text-transform: none;
+    letter-spacing: 0;
     white-space: nowrap;
 }
 
@@ -1628,7 +1630,7 @@ textarea:focus {
     min-height: 30px;
     padding: 0 10px;
     border: 1px solid var(--border);
-    border-radius: 7px;
+    border-radius: var(--radius);
     background: var(--surface);
     color: var(--text);
     font-size: 12px;
@@ -1675,7 +1677,7 @@ textarea:focus {
 .glpi-tag {
     display: inline-flex;
     padding: 2px 7px;
-    border-radius: 999px;
+    border-radius: var(--radius);
     background: var(--soft);
     border: 1px solid var(--border);
     color: var(--text);
@@ -1721,16 +1723,17 @@ textarea:focus {
 }
 
 .glpi-field input {
-    min-height: 40px;
-    padding: 0 12px;
+    min-height: 34px;
+    padding: 0 8px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius);
     background: var(--surface-2);
     color: var(--text);
 }
 
 .glpi-field input:focus {
-    outline: 2px solid rgba(40, 120, 214, 0.25);
+    outline: 2px solid var(--primary);
+    outline-offset: 1px;
     border-color: var(--primary);
 }
 
@@ -1743,21 +1746,19 @@ textarea:focus {
     width: min(650px, calc(100% - 20px));
     padding: 0;
     border: 0;
-    border-radius: 16px;
+    border-radius: var(--radius);
     background: transparent;
 }
 
 .dialog::backdrop {
-    background: rgba(14, 22, 39, 0.55);
-    backdrop-filter: blur(3px);
+    background: rgba(20, 21, 24, 0.45);
 }
 
 .dialog-card {
-    padding: 20px;
+    padding: 16px;
     border: 1px solid var(--border);
-    border-radius: 16px;
+    border-radius: var(--radius);
     background: var(--surface);
-    box-shadow: 0 25px 80px rgba(10, 15, 30, 0.25);
     overflow: visible;
 }
 
@@ -1805,7 +1806,7 @@ textarea:focus {
 .field-hint {
     margin: 0;
     padding: 9px 10px;
-    border-radius: 8px;
+    border-radius: var(--radius);
     background: var(--soft);
     color: var(--muted);
     font-size: 10px;
@@ -1816,7 +1817,7 @@ textarea:focus {
     margin: 0 0 14px;
     padding: 11px 13px;
     border: 1px solid rgba(223, 77, 89, 0.45);
-    border-radius: 10px;
+    border-radius: var(--radius);
     background: rgba(223, 77, 89, 0.10);
     color: var(--danger);
     font-size: 12px;
@@ -1852,7 +1853,7 @@ html[data-theme="dark"] .dialog-error {
     min-height: 41px;
     padding: 8px 32px 8px 10px;
     border: 1px solid var(--border);
-    border-radius: 9px;
+    border-radius: var(--radius);
     background-color: var(--surface-2);
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%23899' d='M1 1l5 5 5-5'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
@@ -1874,8 +1875,8 @@ html[data-theme="dark"] .dialog-error {
 
 .searchable-select-toggle:focus {
     border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgba(49, 94, 234, 0.1);
-    outline: none;
+    outline: 2px solid var(--primary);
+    outline-offset: 1px;
 }
 
 .searchable-select-panel {
@@ -1888,9 +1889,8 @@ html[data-theme="dark"] .dialog-error {
     gap: 6px;
     padding: 8px;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius);
     background: var(--surface);
-    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
 }
 
 .searchable-select-filter {
@@ -1908,7 +1908,7 @@ html[data-theme="dark"] .dialog-error {
 
 .searchable-select-option {
     padding: 8px 10px;
-    border-radius: 7px;
+    border-radius: var(--radius);
     cursor: pointer;
     font-size: 13px;
     font-weight: 600;
@@ -1961,7 +1961,7 @@ html[data-theme="dark"] .dialog-error {
     width: min(350px, calc(100% - 36px));
     padding: 11px 13px;
     border: 1px solid var(--border);
-    border-radius: 9px;
+    border-radius: var(--radius);
     background: var(--surface);
     box-shadow: var(--shadow);
     font-size: 11px;
@@ -2106,7 +2106,7 @@ html[data-theme="dark"] .dialog-error {
     gap: 10px;
     padding: 10px 12px;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius);
     cursor: pointer;
 }
 
@@ -2150,26 +2150,21 @@ html[data-theme="dark"] .dialog-error {
 
 /* Theme switcher */
 .theme-toggle {
-    width: 40px;
-    height: 40px;
-    min-width: 40px;
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
     padding: 0;
     display: inline-grid;
     place-items: center;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius);
     background: var(--surface-2);
     color: var(--text);
-    transition: background .18s ease, border-color .18s ease, transform .18s ease;
 }
 
 .theme-toggle:hover {
     background: var(--soft);
     border-color: var(--primary);
-}
-
-.theme-toggle:active {
-    transform: translateY(1px);
 }
 
 .theme-toggle #theme-icon {
@@ -2199,11 +2194,11 @@ html[data-theme="dark"] .day-banner {
 }
 
 html[data-theme="light"] .dialog::backdrop {
-    background: rgba(15, 23, 42, 0.38);
+    background: rgba(20, 21, 24, 0.4);
 }
 
 html[data-theme="dark"] .dialog::backdrop {
-    background: rgba(2, 6, 23, 0.72);
+    background: rgba(8, 8, 10, 0.62);
 }
 
 html[data-theme="light"] .toast,
@@ -2222,7 +2217,7 @@ html[data-theme="dark"] .toast {
     margin: 0;
     padding: 14px;
     border: 1px solid rgba(239, 102, 115, 0.35);
-    border-radius: 10px;
+    border-radius: var(--radius);
     background: rgba(239, 102, 115, 0.08);
     color: var(--text);
     line-height: 1.55;
@@ -2256,15 +2251,15 @@ html[data-theme="dark"] .toast {
     color: var(--sidebar-muted);
     font-size: 11px;
     font-weight: 700;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
+    letter-spacing: 0;
+    text-transform: none;
 }
 
 .side-subdivision select {
     width: 100%;
     min-height: 34px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius);
     background: var(--sidebar-2);
     color: var(--sidebar-text);
     font-size: 13px;
@@ -2285,7 +2280,7 @@ html[data-theme="dark"] .toast {
     gap: 12px;
     padding: 16px;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--radius);
     background: var(--surface);
 }
 
@@ -2308,7 +2303,7 @@ html[data-theme="dark"] .toast {
     display: grid;
     gap: 6px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius);
     padding: 8px 10px;
 }
 
@@ -2319,6 +2314,28 @@ html[data-theme="dark"] .toast {
 
 .accounts-row {
     padding: 8px 10px;
-    border-radius: 8px;
+    border-radius: var(--radius);
     background: var(--surface-2, transparent);
+}
+
+.accounts-row-week {
+    align-items: flex-start;
+    flex-wrap: wrap;
+}
+
+.accounts-week {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 6px;
+    font-size: 12px;
+}
+
+.accounts-week input[type="date"] {
+    font: inherit;
+    padding: 4px 6px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: inherit;
 }

@@ -3,6 +3,7 @@
 from flask import Blueprint, current_app, jsonify, request
 
 from app.database import get_db
+from app.services.calendar import calendar_for_subdivision
 from app.services.lesson_service import list_lessons
 from app.services.max_init_data import validate_init_data
 from app.services.substitution_service import substitutions_for_group, substitutions_for_teacher
@@ -61,6 +62,17 @@ def public_subdivisions():
         "SELECT id, name FROM subdivisions ORDER BY name, id"
     ).fetchall()
     return jsonify([{"id": row["id"], "name": row["name"]} for row in rows])
+
+
+@public_bp.get("/calendar")
+def public_calendar():
+    subdivision, error = _public_subdivision()
+    if error:
+        return error
+    payload = calendar_for_subdivision(subdivision["id"])
+    if payload is None:
+        return jsonify({"error": "Подразделение не найдено."}), 404
+    return jsonify(payload)
 
 
 @public_bp.get("/groups")

@@ -4,8 +4,24 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Замены — НСМК</title>
+    <script>
+        (function () {
+            var key = "schedule-theme";
+            function apply(value) {
+                document.documentElement.dataset.theme = value === "light" ? "light" : "dark";
+            }
+            try {
+                apply(localStorage.getItem(key));
+                window.addEventListener("storage", function (event) {
+                    if (event.key === key) apply(event.newValue);
+                });
+            } catch (e) {
+                apply("dark");
+            }
+        })();
+    </script>
     <link rel="icon" href="{{ url_for('static', filename='Logo.ico') }}" type="image/x-icon">
-    <link rel="stylesheet" href="{{ url_for('static', filename='changes.css') }}?v=5">
+    <link rel="stylesheet" href="{{ url_for('static', filename='changes.css') }}?v=6">
 </head>
 <body>
     <header class="top">
@@ -22,8 +38,6 @@
             <button type="submit">Сохранить</button>
         </form>
     </header>
-
-    <p id="notice" class="notice hidden" role="status"></p>
 
     <div class="layout">
         <aside class="list-pane">

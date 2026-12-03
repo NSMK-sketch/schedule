@@ -5,6 +5,7 @@ import re
 from werkzeug.security import generate_password_hash
 
 from app.database import get_db
+from app.services.calendar import parse_week1_monday
 
 
 _USERNAME = re.compile(r"^[A-Za-z0-9._-]{3,32}$")
@@ -17,6 +18,7 @@ def list_subdivisions():
             subdivisions.id,
             subdivisions.name,
             subdivisions.notify_chat_id,
+            subdivisions.week1_monday,
             (
                 SELECT COUNT(*)
                 FROM user_subdivisions
@@ -31,6 +33,7 @@ def list_subdivisions():
             "id": row["id"],
             "name": row["name"],
             "notify_chat_id": row["notify_chat_id"] or "",
+            "week1_monday": row["week1_monday"] or "",
             "editor_count": row["editor_count"],
         }
         for row in rows
@@ -57,6 +60,21 @@ def create_subdivision(name):
     )
     db.commit()
     return cursor.lastrowid, None
+
+
+def set_week1_monday(subdivision_id, value):
+    cleaned, error = parse_week1_monday(value)
+    if error:
+        return False, error
+    db = get_db()
+    cursor = db.execute(
+        "UPDATE subdivisions SET week1_monday = ? WHERE id = ?",
+        (cleaned, subdivision_id),
+    )
+    db.commit()
+    if cursor.rowcount == 0:
+        return False, "Подразделение не найдено."
+    return True, None
 
 
 def rename_subdivision(subdivision_id, name):

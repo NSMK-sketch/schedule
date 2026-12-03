@@ -66,10 +66,30 @@ async function api(url, options = {}, attempt = 0) {
     return data;
 }
 
+const noticeState = { text: "", kind: "" };
+
+function noticeMarkup() {
+    const text = noticeState.text;
+    const kind = noticeState.kind ? ` ${noticeState.kind}` : "";
+    const hidden = text ? "" : " hidden";
+    return `<p id="notice" class="notice${kind}${hidden}" role="alert">${esc(text)}</p>`;
+}
+
 function showNotice(text, kind) {
-    const node = $("#notice");
-    node.textContent = text || "";
-    node.className = text ? `notice ${kind || ""}` : "notice hidden";
+    noticeState.text = text || "";
+    noticeState.kind = kind || "";
+    let node = $("#notice");
+    if (!node && $("#editor")) {
+        $("#editor").insertAdjacentHTML("afterbegin", noticeMarkup());
+        node = $("#notice");
+    }
+    if (!node) {
+        return;
+    }
+    node.textContent = noticeState.text;
+    node.className = noticeState.text
+        ? `notice ${noticeState.kind}`.trim()
+        : "notice hidden";
 }
 
 function schoolTodayIso() {
@@ -522,7 +542,7 @@ function renderEditor() {
     const root = $("#editor");
     const sheet = state.current;
     if (!sheet) {
-        root.innerHTML = `<div class="empty-editor">Создайте лист или выберите его слева. Черновик можно отложить и править до публикации.</div>`;
+        root.innerHTML = `${noticeMarkup()}<div class="empty-editor">Создайте лист или выберите его слева. Черновик можно отложить и править до публикации.</div>`;
         return;
     }
     const locked = sheet.status === "published";
@@ -538,6 +558,7 @@ function renderEditor() {
           : "";
     root.innerHTML = `
         <section class="editor-card">
+            ${noticeMarkup()}
             <div class="editor-head">
                 <label>
                     Дата
