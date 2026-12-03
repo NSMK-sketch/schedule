@@ -1,6 +1,6 @@
 import sqlite3
 
-db = sqlite3.connect('instance/schedule.db')
+db = sqlite3.connect('/data/schedule.db')
 db.execute("PRAGMA foreign_keys = OFF")
 
 # --- Очистка от предыдущих неудачных запусков ---
