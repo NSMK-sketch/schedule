@@ -706,7 +706,10 @@ def delete_reference(name, item_id):
         return jsonify(
             {"error": "Нельзя удалить запись: она используется в расписании."}
         ), 409
-
+    except Exception as exc:  # <--- ДОБАВИТЬ ЭТОТ БЛОК
+        db.rollback()
+        print(f"!!! КРИТИЧЕСКАЯ ОШИБКА УДАЛЕНИЯ {name}/{item_id}: {type(exc).__name__}: {exc}")
+        return jsonify({"error": "Внутренняя ошибка сервера."}), 500
     if cursor.rowcount == 0:
         return jsonify({"error": "Запись не найдена."}), 404
 

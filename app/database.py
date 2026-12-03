@@ -341,25 +341,6 @@ def _backfill_subdivision(db, table_name, default_id):
     )
 
 
-def _rebuild_scoped_table(db, table_name, create_sql, copy_with, copy_without, default_id):
-    """Replace a UNIQUE(name) table with UNIQUE(subdivision_id, name)."""
-    sql = _table_sql(db, table_name)
-    if not sql or "UNIQUE (subdivision_id, name)" in sql:
-        return
-    db.commit()
-    db.execute("PRAGMA foreign_keys = OFF")
-    db.execute(f"ALTER TABLE {table_name} RENAME TO {table_name}_scope_old")
-    db.execute(create_sql)
-    old_columns = _columns(db, f"{table_name}_scope_old")
-    db.execute(
-        copy_with if "subdivision_id" in old_columns else copy_without,
-        (default_id,),
-    )
-    db.execute(f"DROP TABLE {table_name}_scope_old")
-    db.commit()
-    db.execute("PRAGMA foreign_keys = ON")
-
-
 def _migrate_nullable_subject(db):
     """Allow lessons without a subject (placeholder until discipline is chosen)."""
     rows = db.execute("PRAGMA table_info(lessons)").fetchall()
@@ -425,7 +406,120 @@ def _migrate_nullable_subject(db):
         "ON lessons (classroom_id, week, weekday, period)"
     )
 
+def _rebuild_scoped_table(db, table_name, create_sql, copy_with, copy_without, default_id):
+    """Replace a UNIQUE(name) table with UNIQUE(subdivision_id, name)."""
+    sql = _table_sql(db, table_name)
+    if not sql or "UNIQUE (subdivision_id, name)" in sql:
+        return
+    db.commit()
+    db.execute("PRAGMA foreign_keys = OFF")
+    db.execute(f"ALTER TABLE {table_name} RENAME TO {table_name}_scope_old")
+    db.execute(create_sql)
+    old_columns = _columns(db, f"{table_name}_scope_old")
+    db.execute(
+        copy_with if "subdivision_id" in old_columns else copy_without,
+        (default_id,),
+    )
+    db.execute(f"DROP TABLE {table_name}_scope_old")
+    db.commit()
+    # ВАЖНО: Восстанавливаем внешние ключи в зависимых таблицах
+    if table_name == "classrooms":
+        _fix_broken_scope_fks(db)
+    db.execute("PRAGMA foreign_keys = ON")
 
+def _fix_broken_scope_fks(db):
+    """
+    Пересоздаёт lessons и draft_lessons, если их внешние ключи
+    ссылаются на несуществующую classrooms_scope_old.
+    """
+    for table_name in ("lessons", "draft_lessons"):
+        sql = _table_sql(db, table_name)
+        if not sql or "classrooms_scope_old" not in sql:
+            continue
+        
+        # Получаем список колонок из текущей (сломанной) таблицы
+        cols = [row[1] for row in db.execute(f"PRAGMA table_info({table_name})").fetchall()]
+        
+        # Создаём временную таблицу с правильной схемой
+        db.execute(f"ALTER TABLE {table_name} RENAME TO {table_name}_tmp")
+        
+        if table_name == "lessons":
+            db.execute("""
+            CREATE TABLE lessons (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                subdivision_id INTEGER NOT NULL,
+                group_id INTEGER NOT NULL,
+                teacher_id INTEGER NOT NULL,
+                teacher2_id INTEGER,
+                subject_id INTEGER,
+                classroom_id INTEGER,
+                classroom2_id INTEGER,
+                weekday INTEGER NOT NULL,
+                period INTEGER NOT NULL,
+                week INTEGER NOT NULL DEFAULT 1,
+                lesson_type TEXT NOT NULL DEFAULT 'Лекция',
+                note TEXT DEFAULT '',
+                FOREIGN KEY (subdivision_id) REFERENCES subdivisions(id),
+                FOREIGN KEY (group_id) REFERENCES groups_ref(id),
+                FOREIGN KEY (teacher_id) REFERENCES teachers(id),
+                FOREIGN KEY (teacher2_id) REFERENCES teachers(id),
+                FOREIGN KEY (subject_id) REFERENCES subjects(id),
+                FOREIGN KEY (classroom_id) REFERENCES classrooms(id),
+                FOREIGN KEY (classroom2_id) REFERENCES classrooms(id)
+            );
+            """)
+            db.execute("""
+            INSERT INTO lessons (
+                id, subdivision_id, group_id, teacher_id, teacher2_id, subject_id,
+                classroom_id, classroom2_id, weekday, period, week, lesson_type, note
+            )
+            SELECT
+                id, COALESCE(subdivision_id, 1), COALESCE(group_id, 1), COALESCE(teacher_id, 1),
+                teacher2_id, subject_id, classroom_id, classroom2_id,
+                COALESCE(weekday, 1), COALESCE(period, 1), COALESCE(week, 1),
+                COALESCE(lesson_type, 'Лекция'), COALESCE(note, '')
+            FROM lessons_tmp
+            """)
+        else:  # draft_lessons
+            db.execute("""
+            CREATE TABLE draft_lessons (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                draft_id INTEGER NOT NULL,
+                group_id INTEGER NOT NULL,
+                teacher_id INTEGER NOT NULL,
+                teacher2_id INTEGER,
+                subject_id INTEGER,
+                classroom_id INTEGER,
+                classroom2_id INTEGER,
+                weekday INTEGER NOT NULL,
+                period INTEGER NOT NULL,
+                week INTEGER NOT NULL DEFAULT 1,
+                lesson_type TEXT NOT NULL DEFAULT 'Лекция',
+                note TEXT DEFAULT '',
+                FOREIGN KEY (draft_id) REFERENCES schedule_drafts(id) ON DELETE CASCADE,
+                FOREIGN KEY (group_id) REFERENCES groups_ref(id),
+                FOREIGN KEY (teacher_id) REFERENCES teachers(id),
+                FOREIGN KEY (teacher2_id) REFERENCES teachers(id),
+                FOREIGN KEY (subject_id) REFERENCES subjects(id),
+                FOREIGN KEY (classroom_id) REFERENCES classrooms(id),
+                FOREIGN KEY (classroom2_id) REFERENCES classrooms(id)
+            );
+            """)
+            db.execute("""
+            INSERT INTO draft_lessons (
+                id, draft_id, group_id, teacher_id, teacher2_id, subject_id,
+                classroom_id, classroom2_id, weekday, period, week, lesson_type, note
+            )
+            SELECT
+                id, COALESCE(draft_id, 1), COALESCE(group_id, 1), COALESCE(teacher_id, 1),
+                teacher2_id, subject_id, classroom_id, classroom2_id,
+                COALESCE(weekday, 1), COALESCE(period, 1), COALESCE(week, 1),
+                COALESCE(lesson_type, 'Лекция'), COALESCE(note, '')
+            FROM draft_lessons_tmp
+            """)
+        
+        db.execute(f"DROP TABLE {table_name}_tmp")
+        db.commit()
 def _migrate_subdivisions(db):
     if "subdivisions" not in {
         row[0]
@@ -551,6 +645,7 @@ def _migrate_subdivisions(db):
         "CREATE INDEX IF NOT EXISTS idx_substitution_sheets_date "
         "ON substitution_sheets (subdivision_id, status, sheet_date)"
     )
+    _fix_broken_scope_fks(db)
     db.commit()
     db.execute("PRAGMA foreign_keys = ON")
 
