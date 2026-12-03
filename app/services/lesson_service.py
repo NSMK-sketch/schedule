@@ -33,7 +33,13 @@ def _touch_draft(db, draft_id):
     )
 
 
-def list_lessons(week=None, group_id=None, draft_id=None, teacher_id=None):
+def list_lessons(
+    week=None,
+    group_id=None,
+    draft_id=None,
+    teacher_id=None,
+    subdivision_id=None,
+):
     query = f"""
         SELECT
             lessons.*,
@@ -65,6 +71,11 @@ def list_lessons(week=None, group_id=None, draft_id=None, teacher_id=None):
     if draft_id is not None:
         query += " AND lessons.draft_id = ?"
         params.append(int(draft_id))
+    elif subdivision_id is None:
+        return []
+    else:
+        query += " AND lessons.subdivision_id = ?"
+        params.append(int(subdivision_id))
 
     if week in (1, 2):
         query += " AND lessons.week = ?"
@@ -130,14 +141,10 @@ def validate_lesson(data):
     ):
         return "Вторая аудитория указана без второго преподавателя."
 
-    lesson_type = str(data.get("lesson_type", "Лекция")).strip()
-    if not lesson_type:
-        return "Не заполнен тип занятия."
-
     return None
 
 
-def conflict_message(data, exclude_id=None, draft_id=None):
+def conflict_message(data, exclude_id=None, draft_id=None, subdivision_id=None):
     """Return a human-readable conflict that names the colliding resource.
 
     Group / teacher / classroom conflicts apply even if subject is not chosen yet.
@@ -189,6 +196,9 @@ def conflict_message(data, exclude_id=None, draft_id=None):
         if draft_id is not None:
             query += " AND lessons.draft_id = ?"
             values.append(int(draft_id))
+        elif subdivision_id is not None:
+            query += " AND lessons.subdivision_id = ?"
+            values.append(int(subdivision_id))
         if exclude_id:
             query += " AND lessons.id != ?"
             values.append(exclude_id)
@@ -296,7 +306,7 @@ def _normalize(data):
     result["classroom2_id"] = _optional_int(result.get("classroom2_id"))
     if result["teacher2_id"] is None:
         result["classroom2_id"] = None
-    result["lesson_type"] = str(result.get("lesson_type", "Лекция")).strip()
+    result["lesson_type"] = str(result.get("lesson_type") or "").strip()
     result["note"] = str(result.get("note", "")).strip()
     return result
 
@@ -313,20 +323,46 @@ def _ensure_teacher_subject(db, teacher_id, subject_id):
     return None
 
 
-def _ensure_teachers_exist(db, teacher_id, teacher2_id):
-    row = db.execute("SELECT id FROM teachers WHERE id = ?", (teacher_id,)).fetchone()
-    if row is None:
+def _in_subdivision(db, table, item_id, subdivision_id):
+    if item_id is None:
+        return True
+    row = db.execute(
+        f"SELECT id FROM {table} WHERE id = ? AND subdivision_id = ?",
+        (item_id, int(subdivision_id)),
+    ).fetchone()
+    return row is not None
+
+
+def _ensure_teachers_exist(db, teacher_id, teacher2_id, subdivision_id):
+    if not _in_subdivision(db, "teachers", teacher_id, subdivision_id):
         return "Преподаватель не найден."
-    if teacher2_id is not None:
-        row2 = db.execute(
-            "SELECT id FROM teachers WHERE id = ?", (teacher2_id,)
-        ).fetchone()
-        if row2 is None:
-            return "Второй преподаватель не найден."
+    if teacher2_id is not None and not _in_subdivision(
+        db, "teachers", teacher2_id, subdivision_id
+    ):
+        return "Второй преподаватель не найден."
     return None
 
 
-def create_lesson(data, draft_id=None):
+def _ensure_lesson_refs(db, data, subdivision_id):
+    if subdivision_id is None:
+        return "Выберите подразделение."
+    if not _in_subdivision(db, "groups_ref", data["group_id"], subdivision_id):
+        return "Группа не найдена."
+    teacher_error = _ensure_teachers_exist(
+        db, data["teacher_id"], data["teacher2_id"], subdivision_id
+    )
+    if teacher_error:
+        return teacher_error
+    if not _in_subdivision(db, "subjects", data["subject_id"], subdivision_id):
+        return "Дисциплина не найдена."
+    if not _in_subdivision(db, "classrooms", data["classroom_id"], subdivision_id):
+        return "Аудитория не найдена."
+    if not _in_subdivision(db, "classrooms", data["classroom2_id"], subdivision_id):
+        return "Вторая аудитория не найдена."
+    return None
+
+
+def create_lesson(data, draft_id=None, subdivision_id=None):
     force = bool(data.get("force"))
     error = validate_lesson(data)
     if error:
@@ -335,7 +371,7 @@ def create_lesson(data, draft_id=None):
     data = _normalize(data)
 
     db = get_db()
-    exists_error = _ensure_teachers_exist(db, data["teacher_id"], data["teacher2_id"])
+    exists_error = _ensure_lesson_refs(db, data, subdivision_id)
     if exists_error:
         return None, exists_error
 
@@ -353,7 +389,9 @@ def create_lesson(data, draft_id=None):
             )
 
     if not force:
-        conflict = conflict_message(data, draft_id=draft_id)
+        conflict = conflict_message(
+            data, draft_id=draft_id, subdivision_id=subdivision_id
+        )
         if conflict:
             return None, conflict
 
@@ -362,12 +400,13 @@ def create_lesson(data, draft_id=None):
         cursor = db.execute(
             f"""
             INSERT INTO {table} (
-                group_id, teacher_id, teacher2_id, subject_id,
+                subdivision_id, group_id, teacher_id, teacher2_id, subject_id,
                 classroom_id, classroom2_id,
                 weekday, period, week, lesson_type, note
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
+                int(subdivision_id),
                 data["group_id"],
                 data["teacher_id"],
                 data["teacher2_id"],
@@ -410,12 +449,12 @@ def create_lesson(data, draft_id=None):
     return cursor.lastrowid, None
 
 
-def _lesson_exists(db, lesson_id, draft_id):
+def _lesson_exists(db, lesson_id, draft_id, subdivision_id=None):
     table = _lesson_table(draft_id)
     if draft_id is None:
         return db.execute(
-            f"SELECT id FROM {table} WHERE id = ?",
-            (lesson_id,),
+            f"SELECT id FROM {table} WHERE id = ? AND subdivision_id = ?",
+            (lesson_id, int(subdivision_id)),
         ).fetchone()
     return db.execute(
         f"SELECT id FROM {table} WHERE id = ? AND draft_id = ?",
@@ -423,9 +462,9 @@ def _lesson_exists(db, lesson_id, draft_id):
     ).fetchone()
 
 
-def update_lesson(lesson_id, data, draft_id=None):
+def update_lesson(lesson_id, data, draft_id=None, subdivision_id=None):
     force = bool(data.get("force"))
-    if not _lesson_exists(get_db(), lesson_id, draft_id):
+    if not _lesson_exists(get_db(), lesson_id, draft_id, subdivision_id):
         return False, "Занятие не найдено."
 
     error = validate_lesson(data)
@@ -435,7 +474,7 @@ def update_lesson(lesson_id, data, draft_id=None):
     data = _normalize(data)
 
     db = get_db()
-    exists_error = _ensure_teachers_exist(db, data["teacher_id"], data["teacher2_id"])
+    exists_error = _ensure_lesson_refs(db, data, subdivision_id)
     if exists_error:
         return False, exists_error
 
@@ -453,7 +492,9 @@ def update_lesson(lesson_id, data, draft_id=None):
             )
 
     if not force:
-        conflict = conflict_message(data, lesson_id, draft_id=draft_id)
+        conflict = conflict_message(
+            data, lesson_id, draft_id=draft_id, subdivision_id=subdivision_id
+        )
         if conflict:
             return False, conflict
 
@@ -492,11 +533,14 @@ def update_lesson(lesson_id, data, draft_id=None):
     return True, None
 
 
-def delete_lesson(lesson_id, draft_id=None):
+def delete_lesson(lesson_id, draft_id=None, subdivision_id=None):
     db = get_db()
     table = _lesson_table(draft_id)
     if draft_id is None:
-        cursor = db.execute(f"DELETE FROM {table} WHERE id = ?", (lesson_id,))
+        cursor = db.execute(
+            f"DELETE FROM {table} WHERE id = ? AND subdivision_id = ?",
+            (lesson_id, int(subdivision_id)),
+        )
     else:
         cursor = db.execute(
             f"DELETE FROM {table} WHERE id = ? AND draft_id = ?",
@@ -508,7 +552,7 @@ def delete_lesson(lesson_id, draft_id=None):
     return cursor.rowcount > 0
 
 
-def copy_week(source_week, target_week, draft_id=None):
+def copy_week(source_week, target_week, draft_id=None, subdivision_id=None):
     """Copy all lessons from one week onto another, overwriting the target week."""
     if source_week not in (1, 2) or target_week not in (1, 2):
         return False, "Неделя должна быть 1 или 2.", 0, 0
@@ -523,6 +567,9 @@ def copy_week(source_week, target_week, draft_id=None):
     if draft_id is not None:
         draft_sql = " AND draft_id = ?"
         params.append(int(draft_id))
+    else:
+        draft_sql = " AND subdivision_id = ?"
+        params.append(int(subdivision_id))
     lessons = db.execute(
         f"""
         SELECT
@@ -543,19 +590,20 @@ def copy_week(source_week, target_week, draft_id=None):
         db.execute("BEGIN")
         if draft_id is None:
             removed = db.execute(
-                f"DELETE FROM {table} WHERE week = ?",
-                (target_week,),
+                f"DELETE FROM {table} WHERE week = ? AND subdivision_id = ?",
+                (target_week, int(subdivision_id)),
             ).rowcount
             db.executemany(
                 f"""
                 INSERT INTO {table} (
-                    group_id, teacher_id, teacher2_id, subject_id,
+                    subdivision_id, group_id, teacher_id, teacher2_id, subject_id,
                     classroom_id, classroom2_id,
                     weekday, period, week, lesson_type, note
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
+                        int(subdivision_id),
                         lesson["group_id"],
                         lesson["teacher_id"],
                         lesson["teacher2_id"],

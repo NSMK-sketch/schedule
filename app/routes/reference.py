@@ -2,15 +2,17 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
-from flask import Blueprint, jsonify, request, session
+from flask import Blueprint, Response, jsonify, request
 
 from app.database import get_db
+from app.services.csv_exchange import CSV_COLUMNS, export_csv, import_csv
 from app.services.import_service import (
     clear_directory,
     import_classrooms,
     import_groups,
     import_teachers,
 )
+from app.services.scope import active_subdivision_id, require_editor, require_login, scope_payload
 
 
 reference_bp = Blueprint("reference", __name__)
@@ -25,19 +27,8 @@ TABLES = {
 IMPORTABLE = {"groups", "teachers", "classrooms"}
 
 
-def require_login():
-    if "user_id" not in session:
-        return jsonify({"error": "Требуется авторизация."}), 401
-    return None
-
-
 def admin_only():
-    error = require_login()
-    if error:
-        return error
-    if session.get("role") != "admin":
-        return jsonify({"error": "Только администратор может менять справочники."}), 403
-    return None
+    return require_editor()
 
 
 def _required_text(data, field, title):
@@ -101,34 +92,61 @@ def bootstrap():
         return error
 
     db = get_db()
+    subdivision_id = active_subdivision_id()
+    scope = scope_payload()
+    if subdivision_id is None:
+        return jsonify(
+            {
+                "groups": [],
+                "teachers": [],
+                "subjects": [],
+                "classrooms": [],
+                "teacher_subjects": [],
+                "schedule_links": [],
+                "schedule_slots": [],
+                **scope,
+            }
+        )
     return jsonify(
         {
             "groups": [
                 _serialize_group(row)
                 for row in db.execute(
-                    "SELECT * FROM groups_ref ORDER BY name"
+                    "SELECT * FROM groups_ref WHERE subdivision_id = ? ORDER BY name",
+                    (subdivision_id,),
                 )
             ],
             "teachers": [
                 _serialize_teacher(row)
                 for row in db.execute(
-                    "SELECT * FROM teachers ORDER BY full_name"
+                    "SELECT * FROM teachers WHERE subdivision_id = ? ORDER BY full_name",
+                    (subdivision_id,),
                 )
             ],
             "subjects": [
                 _serialize_subject(row)
-                for row in db.execute("SELECT * FROM subjects ORDER BY name")
+                for row in db.execute(
+                    "SELECT * FROM subjects WHERE subdivision_id = ? ORDER BY name",
+                    (subdivision_id,),
+                )
             ],
             "classrooms": [
                 _serialize_classroom(row)
                 for row in db.execute(
-                    "SELECT * FROM classrooms ORDER BY name"
+                    "SELECT * FROM classrooms WHERE subdivision_id = ? ORDER BY name",
+                    (subdivision_id,),
                 )
             ],
             "teacher_subjects": [
                 dict(row)
                 for row in db.execute(
-                    "SELECT teacher_id, subject_id FROM teacher_subjects"
+                    """
+                    SELECT teacher_subjects.teacher_id, teacher_subjects.subject_id
+                    FROM teacher_subjects
+                    JOIN teachers ON teachers.id = teacher_subjects.teacher_id
+                    WHERE teachers.subdivision_id = ?
+                    """,
+                    (subdivision_id,),
                 )
             ],
             "schedule_links": [
@@ -141,12 +159,14 @@ def bootstrap():
                     """
                     SELECT DISTINCT group_id, teacher_id, subject_id
                     FROM lessons
-                    WHERE subject_id IS NOT NULL
+                    WHERE subject_id IS NOT NULL AND subdivision_id = ?
                     UNION
                     SELECT DISTINCT group_id, teacher2_id AS teacher_id, subject_id
                     FROM lessons
                     WHERE teacher2_id IS NOT NULL AND subject_id IS NOT NULL
-                    """
+                      AND subdivision_id = ?
+                    """,
+                    (subdivision_id, subdivision_id),
                 )
             ],
             "schedule_slots": [
@@ -164,9 +184,12 @@ def bootstrap():
                     SELECT week, weekday, period, group_id,
                            teacher_id, teacher2_id, subject_id
                     FROM lessons
-                    """
+                    WHERE subdivision_id = ?
+                    """,
+                    (subdivision_id,),
                 )
             ],
+            **scope,
         }
     )
 
@@ -180,7 +203,10 @@ def list_groups():
     return jsonify(
         [
             _serialize_group(row)
-            for row in db.execute("SELECT * FROM groups_ref ORDER BY name")
+            for row in db.execute(
+                "SELECT * FROM groups_ref WHERE subdivision_id = ? ORDER BY name",
+                (active_subdivision_id(),),
+            )
         ]
     )
 
@@ -213,12 +239,13 @@ def _run_import(name):
         if "file" in request.files and request.files["file"].filename:
             temp_path = _save_upload(request.files["file"])
 
+        subdivision_id = active_subdivision_id()
         if name == "groups":
-            result = import_groups(temp_path)
+            result = import_groups(temp_path, subdivision_id)
         elif name == "teachers":
-            result = import_teachers(temp_path)
+            result = import_teachers(temp_path, subdivision_id)
         else:
-            result = import_classrooms(temp_path)
+            result = import_classrooms(temp_path, subdivision_id)
         return jsonify(result)
     except FileNotFoundError as exc:
         return jsonify({"error": str(exc)}), 404
@@ -252,6 +279,59 @@ def import_classrooms_route():
     return _run_import("classrooms")
 
 
+@reference_bp.get("/<name>/export.csv")
+def export_reference_csv(name):
+    error = admin_only()
+    if error:
+        return error
+
+    if name not in CSV_COLUMNS:
+        return jsonify({"error": "Экспорт CSV для этого справочника не поддерживается."}), 404
+
+    try:
+        filename, payload = export_csv(name, active_subdivision_id())
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+    return Response(
+        payload,
+        mimetype="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+        },
+    )
+
+
+@reference_bp.post("/<name>/import-csv")
+def import_reference_csv(name):
+    error = admin_only()
+    if error:
+        return error
+
+    if name not in CSV_COLUMNS:
+        return jsonify({"error": "Импорт CSV для этого справочника не поддерживается."}), 404
+
+    upload = request.files.get("file")
+    if not upload or not upload.filename:
+        return jsonify({"error": "Выберите файл CSV."}), 400
+
+    filename = Path(upload.filename).name
+    if not filename.lower().endswith(".csv"):
+        return jsonify({"error": "Нужен файл в формате .csv."}), 400
+
+    try:
+        result = import_csv(name, upload.read(), filename, active_subdivision_id())
+        return jsonify(result)
+    except ValueError as exc:
+        get_db().rollback()
+        return jsonify({"error": str(exc)}), 400
+    except Exception:
+        get_db().rollback()
+        return jsonify(
+            {"error": "Не удалось импортировать CSV. Проверьте шаблон в README."}
+        ), 500
+
+
 @reference_bp.delete("/references/<name>/all")
 @reference_bp.delete("/<name>/all")
 def clear_reference(name):
@@ -263,7 +343,7 @@ def clear_reference(name):
         return jsonify({"error": "Неизвестный справочник."}), 404
 
     try:
-        return jsonify(clear_directory(name))
+        return jsonify(clear_directory(name, active_subdivision_id()))
     except ValueError as exc:
         get_db().rollback()
         return jsonify({"error": str(exc)}), 400
@@ -277,6 +357,7 @@ def clear_reference(name):
 
 def _create(name, data):
     db = get_db()
+    subdivision_id = active_subdivision_id()
 
     if name == "teachers":
         full_name = _required_text(data, "full_name", "ФИО")
@@ -285,8 +366,11 @@ def _create(name, data):
         )
         color = _optional_text(data, "color", "#4f46e5") or "#4f46e5"
         return db.execute(
-            "INSERT INTO teachers (full_name, short_name, color) VALUES (?, ?, ?)",
-            (full_name, short_name, color),
+            """
+            INSERT INTO teachers (subdivision_id, full_name, short_name, color)
+            VALUES (?, ?, ?, ?)
+            """,
+            (subdivision_id, full_name, short_name, color),
         ).lastrowid
 
     if name == "subjects":
@@ -296,8 +380,11 @@ def _create(name, data):
             short_name = value[:6].upper()
         color = _optional_text(data, "color", "#6366f1") or "#6366f1"
         return db.execute(
-            "INSERT INTO subjects (name, short_name, color) VALUES (?, ?, ?)",
-            (value, short_name, color),
+            """
+            INSERT INTO subjects (subdivision_id, name, short_name, color)
+            VALUES (?, ?, ?, ?)
+            """,
+            (subdivision_id, value, short_name, color),
         ).lastrowid
 
     if name == "groups":
@@ -310,8 +397,11 @@ def _create(name, data):
         if course not in range(1, 7):
             raise ValueError("Курс должен быть числом от 1 до 6.")
         return db.execute(
-            "INSERT INTO groups_ref (name, speciality, course) VALUES (?, ?, ?)",
-            (value, speciality, course),
+            """
+            INSERT INTO groups_ref (subdivision_id, name, speciality, course)
+            VALUES (?, ?, ?, ?)
+            """,
+            (subdivision_id, value, speciality, course),
         ).lastrowid
 
     if name == "classrooms":
@@ -328,8 +418,11 @@ def _create(name, data):
             if seats < 0:
                 raise ValueError("Количество мест не может быть отрицательным.")
         return db.execute(
-            "INSERT INTO classrooms (name, room_type, seats) VALUES (?, ?, ?)",
-            (value, room_type, seats),
+            """
+            INSERT INTO classrooms (subdivision_id, name, room_type, seats)
+            VALUES (?, ?, ?, ?)
+            """,
+            (subdivision_id, value, room_type, seats),
         ).lastrowid
 
     raise ValueError("Неизвестный справочник.")
@@ -338,8 +431,10 @@ def _create(name, data):
 def _update(name, item_id, data):
     db = get_db()
     table = TABLES[name]
+    subdivision_id = active_subdivision_id()
     existing = db.execute(
-        f"SELECT * FROM {table} WHERE id = ?", (item_id,)
+        f"SELECT * FROM {table} WHERE id = ? AND subdivision_id = ?",
+        (item_id, subdivision_id),
     ).fetchone()
     if existing is None:
         return False
@@ -354,9 +449,9 @@ def _update(name, item_id, data):
             """
             UPDATE teachers
             SET full_name = ?, short_name = ?, color = ?
-            WHERE id = ?
+            WHERE id = ? AND subdivision_id = ?
             """,
-            (full_name, short_name, color, item_id),
+            (full_name, short_name, color, item_id, subdivision_id),
         )
         return True
 
@@ -368,9 +463,9 @@ def _update(name, item_id, data):
             """
             UPDATE subjects
             SET name = ?, short_name = ?, color = ?
-            WHERE id = ?
+            WHERE id = ? AND subdivision_id = ?
             """,
-            (value, short_name, color, item_id),
+            (value, short_name, color, item_id, subdivision_id),
         )
         return True
 
@@ -387,9 +482,9 @@ def _update(name, item_id, data):
             """
             UPDATE groups_ref
             SET name = ?, speciality = ?, course = ?
-            WHERE id = ?
+            WHERE id = ? AND subdivision_id = ?
             """,
-            (value, speciality, course, item_id),
+            (value, speciality, course, item_id, subdivision_id),
         )
         return True
 
@@ -410,9 +505,9 @@ def _update(name, item_id, data):
             """
             UPDATE classrooms
             SET name = ?, room_type = ?, seats = ?
-            WHERE id = ?
+            WHERE id = ? AND subdivision_id = ?
             """,
-            (value, room_type, seats, item_id),
+            (value, room_type, seats, item_id, subdivision_id),
         )
         return True
 
@@ -481,8 +576,10 @@ def update_teacher_subjects(teacher_id):
         return jsonify({"error": "Список дисциплин указан неверно."}), 400
 
     db = get_db()
+    subdivision_id = active_subdivision_id()
     teacher = db.execute(
-        "SELECT id FROM teachers WHERE id = ?", (teacher_id,)
+        "SELECT id FROM teachers WHERE id = ? AND subdivision_id = ?",
+        (teacher_id, subdivision_id),
     ).fetchone()
     if teacher is None:
         return jsonify({"error": "Преподаватель не найден."}), 404
@@ -495,8 +592,11 @@ def update_teacher_subjects(teacher_id):
     if normalized_ids:
         placeholders = ",".join("?" for _ in normalized_ids)
         count = db.execute(
-            f"SELECT COUNT(*) FROM subjects WHERE id IN ({placeholders})",
-            normalized_ids,
+            f"""
+            SELECT COUNT(*) FROM subjects
+            WHERE subdivision_id = ? AND id IN ({placeholders})
+            """,
+            [subdivision_id, *normalized_ids],
         ).fetchone()[0]
         if count != len(normalized_ids):
             return jsonify({"error": "Одна или несколько дисциплин не найдены."}), 400
@@ -522,9 +622,10 @@ def delete_reference(name, item_id):
         return jsonify({"error": "Неизвестный справочник."}), 404
 
     db = get_db()
+    subdivision_id = active_subdivision_id()
     existing = db.execute(
-        f"SELECT id FROM {TABLES[name]} WHERE id = ?",
-        (item_id,),
+        f"SELECT id FROM {TABLES[name]} WHERE id = ? AND subdivision_id = ?",
+        (item_id, subdivision_id),
     ).fetchone()
     if existing is None:
         return jsonify({"error": "Запись не найдена."}), 404
@@ -596,8 +697,8 @@ def delete_reference(name, item_id):
             )
 
         cursor = db.execute(
-            f"DELETE FROM {TABLES[name]} WHERE id = ?",
-            (item_id,),
+            f"DELETE FROM {TABLES[name]} WHERE id = ? AND subdivision_id = ?",
+            (item_id, subdivision_id),
         )
         db.commit()
     except sqlite3.IntegrityError:

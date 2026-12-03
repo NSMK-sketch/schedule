@@ -17,7 +17,7 @@ from app.services.max_client import MaxApiError, MaxClient
 logger = logging.getLogger(__name__)
 
 _USERNAME = re.compile(r"^[A-Za-z0-9._-]{3,32}$")
-_UPDATE_TYPES = ["bot_started", "message_created"]
+_UPDATE_TYPES = ["bot_started", "message_created", "message_callback"]
 _MAX_SETTING_KEYS = (
     "max_bot_token",
     "max_webhook_url",

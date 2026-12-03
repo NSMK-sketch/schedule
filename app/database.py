@@ -18,32 +18,64 @@ CREATE TABLE IF NOT EXISTS app_settings (
     value TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS groups_ref (
+CREATE TABLE IF NOT EXISTS subdivisions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE,
+    notify_chat_id TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS user_subdivisions (
+    user_id INTEGER NOT NULL,
+    subdivision_id INTEGER NOT NULL,
+    PRIMARY KEY (user_id, subdivision_id),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (subdivision_id) REFERENCES subdivisions(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS bot_subdivision_choices (
+    max_user_id TEXT PRIMARY KEY,
+    subdivision_id INTEGER NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY (subdivision_id) REFERENCES subdivisions(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS groups_ref (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    subdivision_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
     speciality TEXT NOT NULL DEFAULT '',
-    course INTEGER NOT NULL DEFAULT 1
+    course INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (subdivision_id, name),
+    FOREIGN KEY (subdivision_id) REFERENCES subdivisions(id)
 );
 
 CREATE TABLE IF NOT EXISTS teachers (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    subdivision_id INTEGER NOT NULL,
     full_name TEXT NOT NULL,
     short_name TEXT NOT NULL,
-    color TEXT NOT NULL DEFAULT '#4f46e5'
+    color TEXT NOT NULL DEFAULT '#4f46e5',
+    FOREIGN KEY (subdivision_id) REFERENCES subdivisions(id)
 );
 
 CREATE TABLE IF NOT EXISTS subjects (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL UNIQUE,
+    subdivision_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
     short_name TEXT NOT NULL DEFAULT '',
-    color TEXT NOT NULL DEFAULT '#6366f1'
+    color TEXT NOT NULL DEFAULT '#6366f1',
+    UNIQUE (subdivision_id, name),
+    FOREIGN KEY (subdivision_id) REFERENCES subdivisions(id)
 );
 
 CREATE TABLE IF NOT EXISTS classrooms (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL UNIQUE,
+    subdivision_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
     room_type TEXT NOT NULL DEFAULT '',
-    seats INTEGER
+    seats INTEGER,
+    UNIQUE (subdivision_id, name),
+    FOREIGN KEY (subdivision_id) REFERENCES subdivisions(id)
 );
 
 CREATE TABLE IF NOT EXISTS teacher_subjects (
@@ -56,6 +88,7 @@ CREATE TABLE IF NOT EXISTS teacher_subjects (
 
 CREATE TABLE IF NOT EXISTS lessons (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    subdivision_id INTEGER NOT NULL,
     group_id INTEGER NOT NULL,
     teacher_id INTEGER NOT NULL,
     teacher2_id INTEGER,
@@ -67,6 +100,7 @@ CREATE TABLE IF NOT EXISTS lessons (
     week INTEGER NOT NULL DEFAULT 1,
     lesson_type TEXT NOT NULL DEFAULT 'Лекция',
     note TEXT DEFAULT '',
+    FOREIGN KEY (subdivision_id) REFERENCES subdivisions(id),
     FOREIGN KEY (group_id) REFERENCES groups_ref(id),
     FOREIGN KEY (teacher_id) REFERENCES teachers(id),
     FOREIGN KEY (teacher2_id) REFERENCES teachers(id),
@@ -86,9 +120,11 @@ CREATE INDEX IF NOT EXISTS idx_lessons_classroom
 
 CREATE TABLE IF NOT EXISTS schedule_drafts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    subdivision_id INTEGER NOT NULL,
     name TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY (subdivision_id) REFERENCES subdivisions(id)
 );
 
 CREATE TABLE IF NOT EXISTS draft_lessons (
@@ -121,6 +157,7 @@ CREATE INDEX IF NOT EXISTS idx_draft_lessons_group
 
 CREATE TABLE IF NOT EXISTS substitution_sheets (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    subdivision_id INTEGER NOT NULL,
     sheet_date TEXT NOT NULL,
     week INTEGER NOT NULL,
     weekday INTEGER NOT NULL,
@@ -129,7 +166,8 @@ CREATE TABLE IF NOT EXISTS substitution_sheets (
     updated_at TEXT NOT NULL,
     published_at TEXT,
     last_notify_at TEXT,
-    last_notify_error TEXT NOT NULL DEFAULT ''
+    last_notify_error TEXT NOT NULL DEFAULT '',
+    FOREIGN KEY (subdivision_id) REFERENCES subdivisions(id)
 );
 
 CREATE TABLE IF NOT EXISTS substitution_rows (
@@ -147,8 +185,6 @@ CREATE TABLE IF NOT EXISTS substitution_rows (
     FOREIGN KEY (sheet_id) REFERENCES substitution_sheets(id) ON DELETE CASCADE
 );
 
-CREATE INDEX IF NOT EXISTS idx_substitution_sheets_date
-    ON substitution_sheets (status, sheet_date);
 CREATE INDEX IF NOT EXISTS idx_substitution_rows_sheet
     ON substitution_rows (sheet_id, sort_order);
 """
@@ -261,6 +297,65 @@ def _migrate_schema(db):
             "ON lessons (classroom2_id, week, weekday, period)"
         )
 
+    _migrate_subdivisions(db)
+
+
+DEFAULT_SUBDIVISION_NAME = "НСМК"
+
+
+def _table_sql(db, table_name):
+    row = db.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?",
+        (table_name,),
+    ).fetchone()
+    return row[0] if row else ""
+
+
+def _ensure_default_subdivision(db):
+    row = db.execute("SELECT id FROM subdivisions ORDER BY id LIMIT 1").fetchone()
+    if row:
+        return row[0]
+    cursor = db.execute(
+        "INSERT INTO subdivisions (name, notify_chat_id) VALUES (?, '')",
+        (DEFAULT_SUBDIVISION_NAME,),
+    )
+    return cursor.lastrowid
+
+
+def _backfill_subdivision(db, table_name, default_id):
+    if table_name not in {
+        row[0]
+        for row in db.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        ).fetchall()
+    }:
+        return
+    if "subdivision_id" not in _columns(db, table_name):
+        db.execute(f"ALTER TABLE {table_name} ADD COLUMN subdivision_id INTEGER")
+    db.execute(
+        f"UPDATE {table_name} SET subdivision_id = ? WHERE subdivision_id IS NULL",
+        (default_id,),
+    )
+
+
+def _rebuild_scoped_table(db, table_name, create_sql, copy_with, copy_without, default_id):
+    """Replace a UNIQUE(name) table with UNIQUE(subdivision_id, name)."""
+    sql = _table_sql(db, table_name)
+    if not sql or "UNIQUE (subdivision_id, name)" in sql:
+        return
+    db.commit()
+    db.execute("PRAGMA foreign_keys = OFF")
+    db.execute(f"ALTER TABLE {table_name} RENAME TO {table_name}_scope_old")
+    db.execute(create_sql)
+    old_columns = _columns(db, f"{table_name}_scope_old")
+    db.execute(
+        copy_with if "subdivision_id" in old_columns else copy_without,
+        (default_id,),
+    )
+    db.execute(f"DROP TABLE {table_name}_scope_old")
+    db.commit()
+    db.execute("PRAGMA foreign_keys = ON")
+
 
 def _migrate_nullable_subject(db):
     """Allow lessons without a subject (placeholder until discipline is chosen)."""
@@ -328,54 +423,184 @@ def _migrate_nullable_subject(db):
     )
 
 
+def _migrate_subdivisions(db):
+    if "subdivisions" not in {
+        row[0]
+        for row in db.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        ).fetchall()
+    }:
+        return
+
+    default_id = _ensure_default_subdivision(db)
+    db.commit()
+    db.execute("PRAGMA foreign_keys = OFF")
+    _rebuild_scoped_table(
+        db,
+        "groups_ref",
+        """
+        CREATE TABLE groups_ref (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            subdivision_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            speciality TEXT NOT NULL DEFAULT '',
+            course INTEGER NOT NULL DEFAULT 1,
+            UNIQUE (subdivision_id, name),
+            FOREIGN KEY (subdivision_id) REFERENCES subdivisions(id)
+        )
+        """,
+        """
+        INSERT INTO groups_ref (id, subdivision_id, name, speciality, course)
+        SELECT id, COALESCE(subdivision_id, ?), name,
+               COALESCE(speciality, ''), COALESCE(course, 1)
+        FROM groups_ref_scope_old
+        """,
+        """
+        INSERT INTO groups_ref (id, subdivision_id, name, speciality, course)
+        SELECT id, ?, name, COALESCE(speciality, ''), COALESCE(course, 1)
+        FROM groups_ref_scope_old
+        """,
+        default_id,
+    )
+    _rebuild_scoped_table(
+        db,
+        "subjects",
+        """
+        CREATE TABLE subjects (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            subdivision_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            short_name TEXT NOT NULL DEFAULT '',
+            color TEXT NOT NULL DEFAULT '#6366f1',
+            UNIQUE (subdivision_id, name),
+            FOREIGN KEY (subdivision_id) REFERENCES subdivisions(id)
+        )
+        """,
+        """
+        INSERT INTO subjects (id, subdivision_id, name, short_name, color)
+        SELECT id, COALESCE(subdivision_id, ?), name,
+               COALESCE(short_name, ''), COALESCE(color, '#6366f1')
+        FROM subjects_scope_old
+        """,
+        """
+        INSERT INTO subjects (id, subdivision_id, name, short_name, color)
+        SELECT id, ?, name, COALESCE(short_name, ''), COALESCE(color, '#6366f1')
+        FROM subjects_scope_old
+        """,
+        default_id,
+    )
+    _rebuild_scoped_table(
+        db,
+        "classrooms",
+        """
+        CREATE TABLE classrooms (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            subdivision_id INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            room_type TEXT NOT NULL DEFAULT '',
+            seats INTEGER,
+            UNIQUE (subdivision_id, name),
+            FOREIGN KEY (subdivision_id) REFERENCES subdivisions(id)
+        )
+        """,
+        """
+        INSERT INTO classrooms (id, subdivision_id, name, room_type, seats)
+        SELECT id, COALESCE(subdivision_id, ?), name, COALESCE(room_type, ''), seats
+        FROM classrooms_scope_old
+        """,
+        """
+        INSERT INTO classrooms (id, subdivision_id, name, room_type, seats)
+        SELECT id, ?, name, COALESCE(room_type, ''), seats
+        FROM classrooms_scope_old
+        """,
+        default_id,
+    )
+    for table_name in (
+        "teachers",
+        "lessons",
+        "schedule_drafts",
+        "substitution_sheets",
+    ):
+        _backfill_subdivision(db, table_name, default_id)
+
+    stored_chat = db.execute(
+        "SELECT value FROM app_settings WHERE key = 'max_changes_chat_id'"
+    ).fetchone()
+    if stored_chat and str(stored_chat[0] or "").strip():
+        db.execute(
+            """
+            UPDATE subdivisions
+            SET notify_chat_id = ?
+            WHERE id = ? AND notify_chat_id = ''
+            """,
+            (str(stored_chat[0]).strip(), default_id),
+        )
+    db.execute(
+        "CREATE INDEX IF NOT EXISTS idx_lessons_subdivision "
+        "ON lessons (subdivision_id, week, weekday, period)"
+    )
+    db.execute(
+        "CREATE INDEX IF NOT EXISTS idx_drafts_subdivision "
+        "ON schedule_drafts (subdivision_id)"
+    )
+    db.execute("DROP INDEX IF EXISTS idx_substitution_sheets_date")
+    db.execute(
+        "CREATE INDEX IF NOT EXISTS idx_substitution_sheets_date "
+        "ON substitution_sheets (subdivision_id, status, sheet_date)"
+    )
+    db.commit()
+    db.execute("PRAGMA foreign_keys = ON")
+
+
 def _seed_demo_data(db):
     """Fill reference data once so the board is useful out of the box."""
     group_count = db.execute("SELECT COUNT(*) FROM groups_ref").fetchone()[0]
     if group_count:
         return
 
+    subdivision_id = _ensure_default_subdivision(db)
     groups = [
-        ("П-21", "Программирование", 2),
-        ("П-22", "Программирование", 2),
-        ("П-23", "Программирование", 2),
-        ("ИС-21", "Информационные системы", 2),
+        (subdivision_id, "П-21", "Программирование", 2),
+        (subdivision_id, "П-22", "Программирование", 2),
+        (subdivision_id, "П-23", "Программирование", 2),
+        (subdivision_id, "ИС-21", "Информационные системы", 2),
     ]
     db.executemany(
-        "INSERT INTO groups_ref (name, speciality, course) VALUES (?, ?, ?)",
+        "INSERT INTO groups_ref (subdivision_id, name, speciality, course) VALUES (?, ?, ?, ?)",
         groups,
     )
 
     teachers = [
-        ("Иванов Сергей Владимирович", "ИСВ", "#3B82F6"),
-        ("Петрова Анна Ивановна", "ПАИ", "#22C55E"),
-        ("Сидоров Дмитрий Алексеевич", "СДА", "#EAB308"),
-        ("Морозова Елена Викторовна", "МЕВ", "#A855F7"),
+        (subdivision_id, "Иванов Сергей Владимирович", "ИСВ", "#3B82F6"),
+        (subdivision_id, "Петрова Анна Ивановна", "ПАИ", "#22C55E"),
+        (subdivision_id, "Сидоров Дмитрий Алексеевич", "СДА", "#EAB308"),
+        (subdivision_id, "Морозова Елена Викторовна", "МЕВ", "#A855F7"),
     ]
     db.executemany(
-        "INSERT INTO teachers (full_name, short_name, color) VALUES (?, ?, ?)",
+        "INSERT INTO teachers (subdivision_id, full_name, short_name, color) VALUES (?, ?, ?, ?)",
         teachers,
     )
 
     subjects = [
-        ("Информатика", "ИНФ", "#3B82F6"),
-        ("Основы алгоритмизации и программирования", "ОАП", "#6366f1"),
-        ("Программирование", "ПРОГ", "#0ea5e9"),
-        ("Математика", "МАТ", "#22C55E"),
-        ("Физика", "ФИЗ", "#EAB308"),
-        ("Базы данных", "БД", "#A855F7"),
+        (subdivision_id, "Информатика", "ИНФ", "#3B82F6"),
+        (subdivision_id, "Основы алгоритмизации и программирования", "ОАП", "#6366f1"),
+        (subdivision_id, "Программирование", "ПРОГ", "#0ea5e9"),
+        (subdivision_id, "Математика", "МАТ", "#22C55E"),
+        (subdivision_id, "Физика", "ФИЗ", "#EAB308"),
+        (subdivision_id, "Базы данных", "БД", "#A855F7"),
     ]
     db.executemany(
-        "INSERT INTO subjects (name, short_name, color) VALUES (?, ?, ?)",
+        "INSERT INTO subjects (subdivision_id, name, short_name, color) VALUES (?, ?, ?, ?)",
         subjects,
     )
 
     classrooms = [
-        ("305", "лаборатория", 25),
-        ("204", "лекционная", 30),
-        ("312", "лаборатория", 20),
+        (subdivision_id, "305", "лаборатория", 25),
+        (subdivision_id, "204", "лекционная", 30),
+        (subdivision_id, "312", "лаборатория", 20),
     ]
     db.executemany(
-        "INSERT INTO classrooms (name, room_type, seats) VALUES (?, ?, ?)",
+        "INSERT INTO classrooms (subdivision_id, name, room_type, seats) VALUES (?, ?, ?, ?)",
         classrooms,
     )
 
@@ -391,20 +616,20 @@ def _seed_demo_data(db):
     )
 
     lessons = [
-        # week, weekday, period, group, teacher, subject, classroom, type
-        (1, 1, 1, 1, 1, 1, 1, "Лекция"),
-        (1, 1, 2, 1, 2, 4, 2, "Практика"),
-        (1, 2, 1, 3, 4, 6, 1, "Лекция"),
-        (2, 1, 1, 2, 3, 3, 3, "Лабораторная"),
-        (2, 1, 3, 1, 1, 2, 1, "Практика"),
-        (2, 3, 2, 4, 2, 5, 2, "Лекция"),
+        # subdivision, week, weekday, period, group, teacher, subject, classroom, type
+        (subdivision_id, 1, 1, 1, 1, 1, 1, 1, "Лекция"),
+        (subdivision_id, 1, 1, 2, 1, 2, 4, 2, "Практика"),
+        (subdivision_id, 1, 2, 1, 3, 4, 6, 1, "Лекция"),
+        (subdivision_id, 2, 1, 1, 2, 3, 3, 3, "Лабораторная"),
+        (subdivision_id, 2, 1, 3, 1, 1, 2, 1, "Практика"),
+        (subdivision_id, 2, 3, 2, 4, 2, 5, 2, "Лекция"),
     ]
     db.executemany(
         """
         INSERT INTO lessons (
-            week, weekday, period, group_id, teacher_id, subject_id,
+            subdivision_id, week, weekday, period, group_id, teacher_id, subject_id,
             classroom_id, lesson_type, note
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '')
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '')
         """,
         lessons,
     )

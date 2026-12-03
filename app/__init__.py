@@ -90,13 +90,18 @@ def create_app(test_config=None):
 
     @app.get("/admin/changes")
     def changes_admin():
-        if session.get("role") != "admin":
+        if session.get("role") not in ("admin", "editor"):
             return redirect(url_for("admin"))
+        from app.services.scope import active_subdivision_id
         from app.services.substitution_service import get_notify_chat
 
+        subdivision_id = active_subdivision_id()
+        notify_chat = ""
+        if subdivision_id is not None:
+            notify_chat = get_notify_chat(subdivision_id).get("chat_id") or ""
         return render_template(
             "changes.html",
-            notify_chat=get_notify_chat().get("chat_id") or "",
+            notify_chat=notify_chat,
         )
 
     @app.get("/changes/<int:sheet_id>")
@@ -108,6 +113,7 @@ def create_app(test_config=None):
             abort(404)
         return render_template("changes_public.html", sheet=sheet)
 
+    from app.routes.accounts import accounts_bp
     from app.routes.auth import auth_bp
     from app.routes.drafts import drafts_bp
     from app.routes.lessons import lessons_bp
@@ -121,6 +127,7 @@ def create_app(test_config=None):
     app.register_blueprint(setup_bp, url_prefix="/api/setup")
     app.register_blueprint(settings_bp, url_prefix="/api/settings")
     app.register_blueprint(auth_bp, url_prefix="/api/auth")
+    app.register_blueprint(accounts_bp, url_prefix="/api")
     app.register_blueprint(public_bp, url_prefix="/api/public")
     app.register_blueprint(max_webhook_bp, url_prefix="/max")
     # Static API prefixes before reference so /api/<name>/<id> does not swallow them.

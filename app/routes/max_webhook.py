@@ -6,7 +6,7 @@ import logging
 from flask import Blueprint, current_app, jsonify, request
 
 from app.services.max_bot import (
-    build_reply,
+    handle_update,
     remember_bot,
     resolve_web_app,
     schedule_requested,
@@ -33,7 +33,8 @@ def max_webhook():
         return jsonify({"ok": False}), 403
 
     update = request.get_json(silent=True) or {}
-    if not schedule_requested(update):
+    interesting = schedule_requested(update) or update.get("update_type") == "message_callback"
+    if not interesting and update.get("update_type") != "message_created":
         return jsonify({"ok": True})
 
     token = current_app.config.get("MAX_BOT_TOKEN") or ""
@@ -54,15 +55,15 @@ def max_webhook():
             logger.exception("MAX bot profile was not loaded")
             return jsonify({"ok": True})
 
-    reply = build_reply(update, miniapp_url, username, bot_user_id)
-    if reply:
-        try:
-            client.send_message(
-                user_id=reply["user_id"],
-                chat_id=reply["chat_id"],
-                text=reply["text"],
-                attachments=reply["attachments"],
-            )
-        except (MaxApiError, OSError):
-            logger.exception("MAX webhook reply failed")
+    try:
+        handle_update(
+            update,
+            client,
+            miniapp_url,
+            username,
+            bot_user_id,
+            current_app._get_current_object(),
+        )
+    except (MaxApiError, OSError):
+        logger.exception("MAX webhook reply failed")
     return jsonify({"ok": True})

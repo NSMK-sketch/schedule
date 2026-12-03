@@ -110,6 +110,18 @@ class MaxClient:
             body["attachments"] = attachments
         return self.request("POST", "/messages", params=params, json_body=body, timeout=20)
 
+    def answer_callback(self, callback_id, notification=""):
+        body = {}
+        if notification:
+            body["notification"] = notification
+        return self.request(
+            "POST",
+            "/answers",
+            params={"callback_id": callback_id},
+            json_body=body,
+            timeout=20,
+        )
+
     def subscribe(self, url, secret, update_types=None):
         body = {
             "url": url,

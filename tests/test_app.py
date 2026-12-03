@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import io
 import os
 import shutil
 import sqlite3
@@ -64,12 +65,12 @@ class ScheduleAppTestCase(unittest.TestCase):
         self.assertEqual(page.status_code, 200)
         self.assertIn("teacher-select", page.get_data(as_text=True))
 
-        teachers = self.client.get("/api/public/teachers").get_json()
+        teachers = self.client.get("/api/public/teachers?subdivision_id=1").get_json()
         ivanov = next(item for item in teachers if item["full_name"].startswith("Иванов"))
         petrova = next(item for item in teachers if item["full_name"].startswith("Петрова"))
 
         own = self.client.get(
-            f"/api/public/teacher-schedule?teacher_id={ivanov['id']}&week=1"
+            f"/api/public/teacher-schedule?subdivision_id=1&teacher_id={ivanov['id']}&week=1"
         ).get_json()
         self.assertEqual(own["teacher"]["id"], ivanov["id"])
         self.assertTrue(own["lessons"])
@@ -78,12 +79,12 @@ class ScheduleAppTestCase(unittest.TestCase):
         self.assertNotIn("Математика", [item["subject_name"] for item in own["lessons"]])
 
         other = self.client.get(
-            f"/api/public/teacher-schedule?teacher_id={petrova['id']}&week=1"
+            f"/api/public/teacher-schedule?subdivision_id=1&teacher_id={petrova['id']}&week=1"
         ).get_json()
         self.assertIn("Математика", [item["subject_name"] for item in other["lessons"]])
         self.assertNotIn("Информатика", [item["subject_name"] for item in other["lessons"]])
 
-        missing = self.client.get("/api/public/teacher-schedule?teacher_id=999&week=1")
+        missing = self.client.get("/api/public/teacher-schedule?subdivision_id=1&teacher_id=999&week=1")
         self.assertEqual(missing.status_code, 404)
 
     def test_health(self):
@@ -381,6 +382,62 @@ class ScheduleAppTestCase(unittest.TestCase):
         response = self.client.post("/api/groups/import")
         self.assertEqual(response.status_code, 403)
 
+    def test_export_groups_csv(self):
+        self.client.post(
+            "/api/auth/login",
+            json={"username": "admin", "password": "admin"},
+        )
+        response = self.client.get("/api/groups/export.csv")
+        self.assertEqual(response.status_code, 200)
+        text = response.get_data(as_text=True)
+        self.assertIn("name;speciality;course", text)
+        self.assertIn("П-21", text)
+
+    def test_import_subjects_and_classrooms_csv(self):
+        self.client.post(
+            "/api/auth/login",
+            json={"username": "admin", "password": "admin"},
+        )
+        subjects = (
+            "name;short_name;color\n"
+            "Черчение;ЧЕРТ;#111111\n"
+        ).encode("utf-8-sig")
+        classrooms = (
+            "name;room_type;seats\n"
+            "999;лекционная;30\n"
+        ).encode("utf-8-sig")
+
+        subject_response = self.client.post(
+            "/api/subjects/import-csv",
+            data={"file": (io.BytesIO(subjects), "subjects.csv")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(subject_response.status_code, 200, subject_response.get_json())
+        self.assertGreaterEqual(subject_response.get_json()["created"], 1)
+
+        classroom_response = self.client.post(
+            "/api/classrooms/import-csv",
+            data={"file": (io.BytesIO(classrooms), "classrooms.csv")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(
+            classroom_response.status_code, 200, classroom_response.get_json()
+        )
+
+        bootstrap = self.client.get("/api/bootstrap").get_json()
+        self.assertTrue(any(item["name"] == "Черчение" for item in bootstrap["subjects"]))
+        room = next(item for item in bootstrap["classrooms"] if item["name"] == "999")
+        self.assertEqual(room["room_type"], "лекционная")
+        self.assertEqual(room["seats"], 30)
+
+    def test_teacher_cannot_export_csv(self):
+        self.client.post(
+            "/api/auth/login",
+            json={"username": "teacher", "password": "teacher"},
+        )
+        self.assertEqual(self.client.get("/api/groups/export.csv").status_code, 403)
+        self.assertEqual(self.client.post("/api/groups/import-csv").status_code, 403)
+
     def test_import_classrooms_from_project_file(self):
         self.client.post(
             "/api/auth/login",
@@ -574,6 +631,8 @@ class ScheduleAppTestCase(unittest.TestCase):
         html = response.get_data(as_text=True)
         self.assertIn("Черновики", html)
         self.assertIn('data-view="drafts"', html)
+        self.assertIn("Учётные записи", html)
+        self.assertIn("subdivision-select", html)
 
     def test_teacher_cannot_use_drafts(self):
         self.client.post(
@@ -591,7 +650,7 @@ class ScheduleAppTestCase(unittest.TestCase):
     def test_draft_copy_stays_off_the_live_schedule(self):
         self._login_admin()
         live_before = self.client.get("/api/lessons").get_json()
-        public_before = self.client.get("/api/public/schedule?group_id=1&week=1").get_json()
+        public_before = self.client.get("/api/public/schedule?subdivision_id=1&group_id=1&week=1").get_json()
 
         created = self.client.post(
             "/api/drafts",
@@ -623,7 +682,7 @@ class ScheduleAppTestCase(unittest.TestCase):
         live_after = self.client.get("/api/lessons").get_json()
         self.assertEqual(len(live_after), len(live_before))
         self.assertFalse(any(item["note"] == "только черновик" for item in live_after))
-        public_after = self.client.get("/api/public/schedule?group_id=1&week=1").get_json()
+        public_after = self.client.get("/api/public/schedule?subdivision_id=1&group_id=1&week=1").get_json()
         self.assertEqual(public_after["lessons"], public_before["lessons"])
 
     def test_draft_conflicts_do_not_see_the_live_board(self):
@@ -685,10 +744,10 @@ class ScheduleAppTestCase(unittest.TestCase):
         self.assertEqual(live[0]["note"], "из черновика")
         self.assertEqual(live[0]["group_id"], 2)
 
-        public = self.client.get("/api/public/schedule?group_id=2&week=2").get_json()
+        public = self.client.get("/api/public/schedule?subdivision_id=1&group_id=2&week=2").get_json()
         self.assertEqual(len(public["lessons"]), 1)
         self.assertEqual(public["lessons"][0]["note"], "из черновика")
-        untouched = self.client.get("/api/public/schedule?group_id=1&week=1").get_json()
+        untouched = self.client.get("/api/public/schedule?subdivision_id=1&group_id=1&week=1").get_json()
         self.assertEqual(untouched["lessons"], [])
 
         drafts = self.client.get("/api/drafts").get_json()
@@ -1045,8 +1104,8 @@ class SetupTestCase(unittest.TestCase):
         _insert_user(self.db_path, "registrar", "registrar-pass", "admin")
         connection = sqlite3.connect(self.db_path)
         connection.execute(
-            "INSERT INTO lessons (group_id, teacher_id, weekday, period, week) "
-            "VALUES (1, 1, 1, 1, 1)"
+            "INSERT INTO lessons (subdivision_id, group_id, teacher_id, weekday, period, week) "
+            "VALUES (1, 1, 1, 1, 1, 1)"
         )
         connection.commit()
         lessons_before = connection.execute("SELECT COUNT(*) FROM lessons").fetchone()[0]
@@ -1176,13 +1235,13 @@ class SubstitutionTestCase(unittest.TestCase):
     def test_draft_is_hidden_and_publish_is_only_for_this_school_week(self):
         self._login_admin()
         this_day, next_day, past_day = self._dates()
-        before = self.client.get("/api/public/schedule?group_id=1&week=2").get_json()
+        before = self.client.get("/api/public/schedule?subdivision_id=1&group_id=1&week=2").get_json()
 
         if this_day is not None:
             draft = self._create(this_day, "черновик")
             hidden = self.client.get(f"/changes/{draft['id']}")
             self.assertEqual(hidden.status_code, 404)
-            still = self.client.get("/api/public/schedule?group_id=1&week=2").get_json()
+            still = self.client.get("/api/public/schedule?subdivision_id=1&group_id=1&week=2").get_json()
             self.assertEqual(still["lessons"], before["lessons"])
             self.assertEqual(still["substitutions"], [])
 
@@ -1201,7 +1260,7 @@ class SubstitutionTestCase(unittest.TestCase):
         old = self._create(past_day, "прошло")
         self.client.post(f"/api/substitutions/{old['id']}/publish")
 
-        view = self.client.get("/api/public/schedule?group_id=1&week=2").get_json()
+        view = self.client.get("/api/public/schedule?subdivision_id=1&group_id=1&week=2").get_json()
         self.assertEqual(view["lessons"], before["lessons"])
         current_dates = [item["sheet_date"] for item in view["substitutions"]]
         self.assertEqual(view["upcoming_substitutions"], [])
@@ -1226,7 +1285,7 @@ class SubstitutionTestCase(unittest.TestCase):
         else:
             self.assertIn(next_day.isoformat(), current_dates)
 
-        other = self.client.get("/api/public/schedule?group_id=2&week=2").get_json()
+        other = self.client.get("/api/public/schedule?subdivision_id=1&group_id=2&week=2").get_json()
         self.assertEqual(other["substitutions"], [])
         self.assertEqual(other["upcoming_substitutions"], [])
 
@@ -1246,8 +1305,12 @@ class SubstitutionTestCase(unittest.TestCase):
         self.client.post(f"/api/substitutions/{nearer_friday['id']}/publish")
 
         with self.app.app_context():
-            today = substitutions_for_group(1, "П-21", today=date(2026, 10, 26))
-            after = substitutions_for_group(1, "П-21", today=date(2026, 10, 28))
+            today = substitutions_for_group(
+                1, "П-21", today=date(2026, 10, 26), subdivision_id=1
+            )
+            after = substitutions_for_group(
+                1, "П-21", today=date(2026, 10, 28), subdivision_id=1
+            )
         today_dates = [item["sheet_date"] for item in today["current"]]
         self.assertEqual(today["upcoming"], [])
         self.assertIn("2026-10-27", today_dates)
@@ -1261,7 +1324,10 @@ class SubstitutionTestCase(unittest.TestCase):
         from datetime import date
 
         self._login_admin()
-        monday = date(2026, 11, 2)
+        from app.services.substitution_service import school_today
+
+        today = school_today()
+        monday = today + timedelta(days=(7 - today.weekday()) % 7 or 7)
         sheet = self._create(monday, "замена у Петровой")
         self.client.put(
             f"/api/substitutions/{sheet['id']}",
@@ -1282,8 +1348,8 @@ class SubstitutionTestCase(unittest.TestCase):
         )
         self.client.post(f"/api/substitutions/{sheet['id']}/publish")
 
-        ivanov = self.client.get("/api/public/teacher-schedule?teacher_id=1&week=1").get_json()
-        petrova = self.client.get("/api/public/teacher-schedule?teacher_id=2&week=1").get_json()
+        ivanov = self.client.get("/api/public/teacher-schedule?subdivision_id=1&teacher_id=1&week=1").get_json()
+        petrova = self.client.get("/api/public/teacher-schedule?subdivision_id=1&teacher_id=2&week=1").get_json()
         self.assertTrue(ivanov["substitutions"])
         self.assertTrue(ivanov["substitutions"][0]["rows"][0]["for_absent"])
         self.assertFalse(ivanov["substitutions"][0]["rows"][0]["for_new"])
@@ -1384,6 +1450,118 @@ class SubstitutionTestCase(unittest.TestCase):
         self.assertEqual(sent[0]["text_format"], "markdown")
         self.assertIn("литература", sent[0]["text"])
         self.assertIn("https://nsmk.example/changes/", sent[0]["text"])
+
+    def test_public_schedule_requires_subdivision(self):
+        missing = self.client.get("/api/public/groups")
+        self.assertEqual(missing.status_code, 400)
+        page = self.client.get("/").get_data(as_text=True)
+        self.assertIn("subdivision-select", page)
+        teacher = self.client.get("/teacher").get_data(as_text=True)
+        self.assertIn("subdivision-select", teacher)
+
+    def test_editor_cannot_open_another_subdivision(self):
+        self._login_admin()
+        created = self.client.post(
+            "/api/subdivisions",
+            json={"name": "Искитимский филиал"},
+        )
+        self.assertEqual(created.status_code, 201, created.get_json())
+        other_id = created.get_json()["id"]
+        editor = self.client.post(
+            "/api/editors",
+            json={
+                "username": "iskitim",
+                "password": "secret-12",
+                "subdivision_ids": [other_id],
+            },
+        )
+        self.assertEqual(editor.status_code, 201, editor.get_json())
+        blocked = self.client.delete("/api/subdivisions/1")
+        self.assertEqual(blocked.status_code, 409)
+
+        self.client.post("/api/auth/logout")
+        login = self.client.post(
+            "/api/auth/login",
+            json={"username": "iskitim", "password": "secret-12"},
+        )
+        self.assertEqual(login.status_code, 200, login.get_json())
+        self.assertEqual(login.get_json()["subdivision_id"], other_id)
+        self.assertEqual(self.client.get("/api/bootstrap").get_json()["groups"], [])
+        denied = self.client.post(
+            "/api/session/subdivision",
+            json={"subdivision_id": 1},
+        )
+        self.assertEqual(denied.status_code, 403)
+        self.assertEqual(self.client.get("/api/settings/max").status_code, 403)
+
+    def test_publish_draft_does_not_wipe_another_subdivision(self):
+        self._login_admin()
+        own_lessons = self.client.get("/api/lessons").get_json()
+        self.assertTrue(own_lessons)
+        created = self.client.post(
+            "/api/subdivisions",
+            json={"name": "Новосибирский филиал"},
+        )
+        other_id = created.get_json()["id"]
+        switched = self.client.post(
+            "/api/session/subdivision",
+            json={"subdivision_id": other_id},
+        )
+        self.assertEqual(switched.status_code, 200, switched.get_json())
+        draft = self.client.post(
+            "/api/drafts",
+            json={"name": "Пусто", "source": "empty"},
+        )
+        self.assertEqual(draft.status_code, 201, draft.get_json())
+        published = self.client.post(f"/api/drafts/{draft.get_json()['id']}/publish")
+        self.assertEqual(published.status_code, 200, published.get_json())
+        self.assertEqual(self.client.get("/api/lessons").get_json(), [])
+
+        back = self.client.post("/api/session/subdivision", json={"subdivision_id": 1})
+        self.assertEqual(back.status_code, 200)
+        restored = self.client.get("/api/lessons").get_json()
+        self.assertEqual(len(restored), len(own_lessons))
+
+    def test_bot_remembers_subdivision_choice(self):
+        from app.services.max_bot import build_callback_reply, remembered_subdivision
+
+        reply = build_callback_reply(
+            {
+                "update_type": "message_callback",
+                "callback": {
+                    "callback_id": "cb-1",
+                    "payload": "sub:1",
+                    "user": {"user_id": 77},
+                },
+            },
+            self.app,
+            "",
+            "nsmkraspi_bot",
+            4242,
+        )
+        self.assertEqual(reply["callback_id"], "cb-1")
+        self.assertIn("НСМК", reply["text"])
+        self.assertEqual(
+            reply["attachments"][0]["payload"]["buttons"][0][0]["payload"],
+            "s_1",
+        )
+        self.assertEqual(remembered_subdivision(self.app, 77)["name"], "НСМК")
+
+        opened = build_reply(
+            {
+                "update_type": "bot_started",
+                "chat_id": 5,
+                "user": {"user_id": 77},
+            },
+            "https://example.com",
+            "nsmkraspi_bot",
+            4242,
+            subdivision=remembered_subdivision(self.app, 77),
+        )
+        self.assertEqual(
+            opened["attachments"][0]["payload"]["buttons"][1][0]["payload"],
+            "sub:pick",
+        )
 
 
 if __name__ == "__main__":

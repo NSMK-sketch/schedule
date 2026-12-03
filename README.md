@@ -87,6 +87,41 @@ schedule/
 | `TRUST_PROXY` | `0` | `1` за nginx или Caddy |
 | `MAX_BOT_TOKEN` | пусто | токен бота; иначе его спрашивает страница установки |
 
+## Шаблоны CSV
+
+Кодировка UTF-8 с BOM, разделитель `;`. Первая строка — заголовки. При импорте запись с тем же названием обновляется, новая добавляется. Дисциплины в колонке `subjects` перечисляются через запятую по точному названию; неизвестные имена пропускаются и не создаются.
+
+### Группы
+
+```csv
+name;speciality;course
+ИСП-23-1;Информационные системы и программирование;4
+```
+
+### Преподаватели
+
+```csv
+full_name;short_name;color;subjects
+Иванов Сергей Владимирович;ИСВ;#3B82F6;Информатика, Программирование
+```
+
+### Дисциплины
+
+```csv
+name;short_name;color
+Информатика;ИНФ;#3B82F6
+```
+
+### Аудитории
+
+```csv
+name;room_type;seats
+110;Кабинет математики;30
+```
+
+Экспорт: `GET /api/groups|teachers|subjects|classrooms/export.csv`  
+Импорт: `POST /api/groups|teachers|subjects|classrooms/import-csv` (поле `file`)
+
 ## API (кратко)
 
 - `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`
@@ -94,4 +129,5 @@ schedule/
 - `GET/POST/PUT/DELETE /api/lessons` (+ `POST /api/lessons/copy-week`)
 - `POST/PUT/DELETE /api/groups|teachers|subjects|classrooms`
 - `PUT /api/teachers/<id>/subjects`
+- `GET /api/<name>/export.csv`, `POST /api/<name>/import-csv`
 - `GET /print/<group_id>` — страница печати

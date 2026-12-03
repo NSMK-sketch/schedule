@@ -123,8 +123,11 @@ def _row_is_blank(raw):
     return all(not str(raw.get(field) or "").strip() for field in fields)
 
 
-def _load_groups(db):
-    rows = db.execute("SELECT id, name FROM groups_ref").fetchall()
+def _load_groups(db, subdivision_id):
+    rows = db.execute(
+        "SELECT id, name FROM groups_ref WHERE subdivision_id = ?",
+        (int(subdivision_id),),
+    ).fetchall()
     by_id = {row["id"]: row["name"] for row in rows}
     by_name = {_norm_name(row["name"]): row for row in rows}
     return by_id, by_name
@@ -182,7 +185,7 @@ def _parse_row(raw, index, groups_by_id, groups_by_name):
     }, None
 
 
-def _parse_sheet(data, db):
+def _parse_sheet(data, db, subdivision_id):
     if not isinstance(data, dict):
         return None, "Неверный формат."
 
@@ -211,7 +214,7 @@ def _parse_sheet(data, db):
     if len(rows) > _MAX_ROWS:
         return None, f"В одном листе не больше {_MAX_ROWS} строк."
 
-    groups_by_id, groups_by_name = _load_groups(db)
+    groups_by_id, groups_by_name = _load_groups(db, subdivision_id)
     parsed_rows = []
     for index, raw in enumerate(rows, start=1):
         if _row_is_blank(raw):
@@ -253,6 +256,7 @@ def _serialize_row(row):
 def _serialize_sheet(row, rows):
     payload = {
         "id": row["id"],
+        "subdivision_id": row["subdivision_id"] if "subdivision_id" in row.keys() else None,
         "sheet_date": row["sheet_date"],
         "date_label": format_date(row["sheet_date"]),
         "week": row["week"],
@@ -276,7 +280,7 @@ def _sheet_row(db, sheet_id):
     return db.execute(
         """
         SELECT
-            id, sheet_date, week, weekday, status,
+            id, subdivision_id, sheet_date, week, weekday, status,
             created_at, updated_at, published_at,
             last_notify_at, last_notify_error
         FROM substitution_sheets
@@ -300,15 +304,23 @@ def _rows_for(db, sheet_id):
     ).fetchall()
 
 
-def get_sheet(sheet_id):
+def _sheet_matches(row, subdivision_id):
+    if row is None:
+        return None
+    if subdivision_id is not None and int(row["subdivision_id"]) != int(subdivision_id):
+        return None
+    return row
+
+
+def get_sheet(sheet_id, subdivision_id=None):
     db = get_db()
-    row = _sheet_row(db, sheet_id)
+    row = _sheet_matches(_sheet_row(db, sheet_id), subdivision_id)
     if row is None:
         return None
     return _serialize_sheet(row, _rows_for(db, sheet_id))
 
 
-def list_sheets():
+def list_sheets(subdivision_id):
     rows = get_db().execute(
         """
         SELECT
@@ -325,8 +337,10 @@ def list_sheets():
                 WHERE substitution_rows.sheet_id = substitution_sheets.id
             ) AS row_count
         FROM substitution_sheets
+        WHERE substitution_sheets.subdivision_id = ?
         ORDER BY substitution_sheets.sheet_date DESC, substitution_sheets.id DESC
-        """
+        """,
+        (int(subdivision_id),),
     ).fetchall()
     return [
         {
@@ -373,33 +387,40 @@ def _insert_rows(db, sheet_id, rows):
     )
 
 
-def create_sheet(data):
+def create_sheet(data, subdivision_id):
     db = get_db()
-    parsed, error = _parse_sheet(data, db)
+    parsed, error = _parse_sheet(data, db, subdivision_id)
     if error:
         return None, error
     stamp = _now_stamp()
     cursor = db.execute(
         """
         INSERT INTO substitution_sheets (
-            sheet_date, week, weekday, status, created_at, updated_at
-        ) VALUES (?, ?, ?, 'draft', ?, ?)
+            subdivision_id, sheet_date, week, weekday, status, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, 'draft', ?, ?)
         """,
-        (parsed["sheet_date"], parsed["week"], parsed["weekday"], stamp, stamp),
+        (
+            int(subdivision_id),
+            parsed["sheet_date"],
+            parsed["week"],
+            parsed["weekday"],
+            stamp,
+            stamp,
+        ),
     )
     _insert_rows(db, cursor.lastrowid, parsed["rows"])
     db.commit()
     return get_sheet(cursor.lastrowid), None
 
 
-def update_sheet(sheet_id, data):
+def update_sheet(sheet_id, data, subdivision_id):
     db = get_db()
-    current = _sheet_row(db, sheet_id)
+    current = _sheet_matches(_sheet_row(db, sheet_id), subdivision_id)
     if current is None:
         return None, "Лист замены не найден."
     if current["status"] != "draft":
         return None, "Снимите лист с публикации, чтобы изменить его."
-    parsed, error = _parse_sheet(data, db)
+    parsed, error = _parse_sheet(data, db, subdivision_id)
     if error:
         return None, error
     stamp = _now_stamp()
@@ -414,12 +435,12 @@ def update_sheet(sheet_id, data):
     db.execute("DELETE FROM substitution_rows WHERE sheet_id = ?", (sheet_id,))
     _insert_rows(db, sheet_id, parsed["rows"])
     db.commit()
-    return get_sheet(sheet_id), None
+    return get_sheet(sheet_id, subdivision_id), None
 
 
-def delete_sheet(sheet_id):
+def delete_sheet(sheet_id, subdivision_id):
     db = get_db()
-    current = _sheet_row(db, sheet_id)
+    current = _sheet_matches(_sheet_row(db, sheet_id), subdivision_id)
     if current is None:
         return False, "Лист замены не найден."
     db.execute("DELETE FROM substitution_sheets WHERE id = ?", (sheet_id,))
@@ -427,9 +448,9 @@ def delete_sheet(sheet_id):
     return True, None
 
 
-def publish_sheet(sheet_id):
+def publish_sheet(sheet_id, subdivision_id):
     db = get_db()
-    current = _sheet_row(db, sheet_id)
+    current = _sheet_matches(_sheet_row(db, sheet_id), subdivision_id)
     if current is None:
         return None, "Лист замены не найден."
     if current["status"] == "published":
@@ -451,14 +472,14 @@ def publish_sheet(sheet_id):
         (stamp, stamp, sheet_id),
     )
     db.commit()
-    sheet = get_sheet(sheet_id)
+    sheet = get_sheet(sheet_id, subdivision_id)
     notice = notify_sheet(sheet)
-    return {"sheet": get_sheet(sheet_id), "notify": notice}, None
+    return {"sheet": get_sheet(sheet_id, subdivision_id), "notify": notice}, None
 
 
-def unpublish_sheet(sheet_id):
+def unpublish_sheet(sheet_id, subdivision_id):
     db = get_db()
-    current = _sheet_row(db, sheet_id)
+    current = _sheet_matches(_sheet_row(db, sheet_id), subdivision_id)
     if current is None:
         return None, "Лист замены не найден."
     if current["status"] != "published":
@@ -473,7 +494,7 @@ def unpublish_sheet(sheet_id):
         (stamp, sheet_id),
     )
     db.commit()
-    return get_sheet(sheet_id), None
+    return get_sheet(sheet_id, subdivision_id), None
 
 
 def _setting(db, key):
@@ -497,17 +518,27 @@ def _save_setting(db, key, value):
     )
 
 
-def get_notify_chat():
-    return {"chat_id": _setting(get_db(), _NOTIFY_CHAT_KEY)}
+def get_notify_chat(subdivision_id):
+    row = get_db().execute(
+        "SELECT notify_chat_id FROM subdivisions WHERE id = ?",
+        (int(subdivision_id),),
+    ).fetchone()
+    chat_id = "" if row is None else str(row["notify_chat_id"] or "").strip()
+    return {"chat_id": chat_id}
 
 
-def set_notify_chat(chat_id):
+def set_notify_chat(chat_id, subdivision_id):
     text = str(chat_id or "").strip()
     if text and (not _CHAT_ID.fullmatch(text) or text in {"0", "-0"}):
         return None, "ID чата — это число. Его пришлёт бот по команде /chatid."
     db = get_db()
-    _save_setting(db, _NOTIFY_CHAT_KEY, text)
+    cursor = db.execute(
+        "UPDATE subdivisions SET notify_chat_id = ? WHERE id = ?",
+        (text, int(subdivision_id)),
+    )
     db.commit()
+    if cursor.rowcount == 0:
+        return None, "Подразделение не найдено."
     return {"chat_id": text}, None
 
 
@@ -626,7 +657,10 @@ def _record_notify(sheet_id, error):
 def notify_sheet(sheet):
     """Post the sheet to the configured MAX chat. Publishing does not depend on this."""
     token = str(current_app.config.get("MAX_BOT_TOKEN") or "").strip()
-    chat_id = _setting(get_db(), _NOTIFY_CHAT_KEY)
+    chat_id = ""
+    subdivision_id = sheet.get("subdivision_id")
+    if subdivision_id is not None:
+        chat_id = get_notify_chat(subdivision_id)["chat_id"]
     origin = site_origin()
     if not token:
         message = "Бот MAX не настроен."
@@ -677,15 +711,15 @@ def notify_sheet(sheet):
     return {"sent": True, "warning": warning}
 
 
-def resend_notice(sheet_id):
-    sheet = get_sheet(sheet_id)
+def resend_notice(sheet_id, subdivision_id):
+    sheet = get_sheet(sheet_id, subdivision_id)
     if sheet is None:
         return None, "Лист замены не найден."
     if sheet["status"] != "published":
         return None, "Сначала опубликуйте лист."
     if not sheet["rows"]:
         return None, "В листе нет строк."
-    return {"sheet": get_sheet(sheet_id), "notify": notify_sheet(sheet)}, None
+    return {"sheet": get_sheet(sheet_id, subdivision_id), "notify": notify_sheet(sheet)}, None
 
 
 def published_sheet(sheet_id):
@@ -724,7 +758,7 @@ def _teacher_name_keys(full_name, short_name):
     return keys
 
 
-def _collect_published(today, keep_row):
+def _collect_published(today, keep_row, subdivision_id):
     """Nearest published sheet per week and weekday, with rows kept by keep_row."""
     today = today or school_today()
     horizon = today + timedelta(days=21)
@@ -732,14 +766,14 @@ def _collect_published(today, keep_row):
     sheets = db.execute(
         """
         SELECT
-            id, sheet_date, week, weekday, status,
+            id, subdivision_id, sheet_date, week, weekday, status,
             created_at, updated_at, published_at,
             last_notify_at, last_notify_error
         FROM substitution_sheets
-        WHERE status = 'published' AND sheet_date >= ?
+        WHERE status = 'published' AND sheet_date >= ? AND subdivision_id = ?
         ORDER BY sheet_date, id
         """,
-        (today.isoformat(),),
+        (today.isoformat(), int(subdivision_id)),
     ).fetchall()
     grouped = {}
     for sheet in sheets:
@@ -767,7 +801,7 @@ def _collect_published(today, keep_row):
     return current
 
 
-def substitutions_for_group(group_id, group_name, today=None):
+def substitutions_for_group(group_id, group_name, today=None, subdivision_id=None):
     """Published substitutions from today through the next three weeks.
 
     They replace the matching weekday in the timetable as soon as they are
@@ -778,16 +812,20 @@ def substitutions_for_group(group_id, group_name, today=None):
     current = _collect_published(
         today,
         lambda row: _group_matches(row, group_id, group_name),
+        subdivision_id,
     )
     return {"current": current, "upcoming": []}
 
 
-def substitutions_for_teacher(teacher_id, today=None):
+def substitutions_for_teacher(teacher_id, today=None, subdivision_id=None):
     """Rows where this teacher substitutes or is the one being replaced."""
     db = get_db()
     teacher = db.execute(
-        "SELECT id, full_name, short_name FROM teachers WHERE id = ?",
-        (int(teacher_id),),
+        """
+        SELECT id, full_name, short_name FROM teachers
+        WHERE id = ? AND subdivision_id = ?
+        """,
+        (int(teacher_id), int(subdivision_id)),
     ).fetchone()
     if teacher is None:
         return None
@@ -798,7 +836,7 @@ def substitutions_for_teacher(teacher_id, today=None):
         absent_name = _norm_name(row["absent_teacher"])
         return new_name in keys or absent_name in keys
 
-    current = _collect_published(today, keep)
+    current = _collect_published(today, keep, subdivision_id)
     for sheet in current:
         for row in sheet["rows"]:
             row["for_new"] = _norm_name(row["new_teacher"]) in keys

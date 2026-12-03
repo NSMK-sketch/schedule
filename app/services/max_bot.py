@@ -12,7 +12,7 @@ WELCOME_TEXT = (
 )
 _COMMANDS = {"start", "старт", "расписание", "начать"}
 _CHAT_ID_COMMANDS = {"chatid", "чатid", "idчата"}
-_UPDATE_TYPES = ["bot_started", "message_created"]
+_UPDATE_TYPES = ["bot_started", "message_created", "message_callback"]
 _polling_started = False
 _last_reply_at = {}
 _REPLY_DEDUPE_SECONDS = 10
@@ -31,7 +31,58 @@ def resolve_web_app(miniapp_url, bot_username):
     return str(bot_username or "").strip()
 
 
-def schedule_attachments(web_app, contact_id=None):
+def _open_button(web_app, contact_id, subdivision_id):
+    button = {
+        "type": "open_app",
+        "text": "Открыть расписание",
+        "web_app": web_app,
+    }
+    if subdivision_id is not None:
+        button["payload"] = f"s_{int(subdivision_id)}"
+    if contact_id not in (None, ""):
+        button["contact_id"] = int(contact_id)
+    return button
+
+
+def subdivision_keyboard(subdivisions):
+    rows = [
+        [
+            {
+                "type": "callback",
+                "text": str(item["name"])[:40],
+                "payload": f"sub:{int(item['id'])}",
+            }
+        ]
+        for item in subdivisions
+    ]
+    return [{"type": "inline_keyboard", "payload": {"buttons": rows}}]
+
+
+def chosen_keyboard(web_app, contact_id, subdivision_id):
+    return [
+        {
+            "type": "inline_keyboard",
+            "payload": {
+                "buttons": [
+                    [_open_button(web_app, contact_id, subdivision_id)],
+                    [
+                        {
+                            "type": "callback",
+                            "text": "Сменить подразделение",
+                            "payload": "sub:pick",
+                        }
+                    ],
+                ]
+            },
+        }
+    ]
+
+
+def schedule_attachments(web_app, contact_id=None, subdivision_id=None, subdivisions=None):
+    if subdivision_id is not None:
+        return chosen_keyboard(web_app, contact_id, subdivision_id)
+    if subdivisions:
+        return subdivision_keyboard(subdivisions)
     button = {
         "type": "open_app",
         "text": "Открыть расписание",
@@ -125,7 +176,14 @@ def build_chat_id_reply(update):
     }
 
 
-def build_reply(update, miniapp_url="", bot_username="", bot_user_id=None):
+def build_reply(
+    update,
+    miniapp_url="",
+    bot_username="",
+    bot_user_id=None,
+    subdivision=None,
+    subdivisions=None,
+):
     """Return a send_message payload, or None when the update needs no reply."""
     if not schedule_requested(update):
         return None
@@ -135,11 +193,143 @@ def build_reply(update, miniapp_url="", bot_username="", bot_user_id=None):
     chat_id = _chat_id(update)
     if not web_app or (user_id is None and chat_id is None):
         return None
+    if subdivision:
+        text = (
+            f"Подразделение: {subdivision['name']}.\n"
+            "Нажмите кнопку, чтобы открыть расписание."
+        )
+        attachments = schedule_attachments(
+            web_app, bot_user_id, subdivision_id=subdivision["id"]
+        )
+    elif subdivisions:
+        text = "Выберите подразделение, расписание которого нужно открыть."
+        attachments = schedule_attachments(web_app, bot_user_id, subdivisions=subdivisions)
+    else:
+        text = WELCOME_TEXT
+        attachments = schedule_attachments(web_app, bot_user_id)
     return {
         "user_id": user_id,
         "chat_id": chat_id,
-        "text": WELCOME_TEXT,
-        "attachments": schedule_attachments(web_app, bot_user_id),
+        "text": text,
+        "attachments": attachments,
+    }
+
+
+def list_subdivisions(app):
+    from app.database import get_db
+
+    with app.app_context():
+        rows = get_db().execute(
+            "SELECT id, name FROM subdivisions ORDER BY name, id"
+        ).fetchall()
+        return [{"id": row["id"], "name": row["name"]} for row in rows]
+
+
+def remembered_subdivision(app, max_user_id):
+    from app.database import get_db
+
+    if max_user_id is None:
+        return None
+    with app.app_context():
+        row = get_db().execute(
+            """
+            SELECT subdivisions.id, subdivisions.name
+            FROM bot_subdivision_choices
+            JOIN subdivisions
+              ON subdivisions.id = bot_subdivision_choices.subdivision_id
+            WHERE bot_subdivision_choices.max_user_id = ?
+            """,
+            (str(max_user_id),),
+        ).fetchone()
+        if row is None:
+            return None
+        return {"id": row["id"], "name": row["name"]}
+
+
+def remember_subdivision(app, max_user_id, subdivision_id):
+    from app.database import get_db
+
+    with app.app_context():
+        db = get_db()
+        db.execute(
+            """
+            INSERT INTO bot_subdivision_choices (max_user_id, subdivision_id, updated_at)
+            VALUES (?, ?, datetime('now'))
+            ON CONFLICT(max_user_id) DO UPDATE SET
+                subdivision_id = excluded.subdivision_id,
+                updated_at = excluded.updated_at
+            """,
+            (str(max_user_id), int(subdivision_id)),
+        )
+        db.commit()
+
+
+def forget_subdivision(app, max_user_id):
+    from app.database import get_db
+
+    if max_user_id is None:
+        return
+    with app.app_context():
+        db = get_db()
+        db.execute(
+            "DELETE FROM bot_subdivision_choices WHERE max_user_id = ?",
+            (str(max_user_id),),
+        )
+        db.commit()
+
+
+def _callback_user_id(update):
+    callback = update.get("callback") or {}
+    user = callback.get("user") or {}
+    if user.get("user_id"):
+        return user.get("user_id")
+    return _user_id(update)
+
+
+def build_callback_reply(update, app, miniapp_url="", bot_username="", bot_user_id=None):
+    if not isinstance(update, dict) or update.get("update_type") != "message_callback":
+        return None
+    callback = update.get("callback") or {}
+    payload = str(callback.get("payload") or "")
+    if not payload.startswith("sub:"):
+        return None
+    user_id = _callback_user_id(update)
+    if user_id is None or not callback.get("callback_id"):
+        return None
+    web_app = resolve_web_app(miniapp_url, bot_username)
+    items = list_subdivisions(app)
+    action = payload.split(":", 1)[1]
+    subdivision = None
+    if action != "pick":
+        try:
+            subdivision_id = int(action)
+        except ValueError:
+            subdivision_id = None
+        subdivision = next(
+            (item for item in items if item["id"] == subdivision_id), None
+        )
+        if subdivision is None:
+            forget_subdivision(app, user_id)
+        else:
+            remember_subdivision(app, user_id, subdivision["id"])
+    if subdivision:
+        text = (
+            f"Подразделение: {subdivision['name']}.\n"
+            "Нажмите кнопку, чтобы открыть расписание."
+        )
+        attachments = chosen_keyboard(web_app, bot_user_id, subdivision["id"])
+    elif items:
+        text = "Выберите подразделение, расписание которого нужно открыть."
+        attachments = subdivision_keyboard(items)
+    else:
+        text = "Подразделения ещё не заведены."
+        attachments = None
+    return {
+        "user_id": user_id,
+        "chat_id": None,
+        "text": text,
+        "attachments": attachments,
+        "callback_id": callback.get("callback_id"),
     }
 
 
@@ -162,10 +352,30 @@ def _reply_key(reply):
     return reply.get("chat_id") or reply.get("user_id")
 
 
-def handle_update(update, client, miniapp_url="", bot_username="", bot_user_id=None):
-    reply = build_chat_id_reply(update) or build_reply(
-        update, miniapp_url, bot_username, bot_user_id
-    )
+def handle_update(update, client, miniapp_url="", bot_username="", bot_user_id=None, app=None):
+    reply = build_chat_id_reply(update)
+    if reply is None and app is not None and update.get("update_type") == "message_callback":
+        reply = build_callback_reply(
+            update, app, miniapp_url, bot_username, bot_user_id
+        )
+    if reply is None and schedule_requested(update):
+        subdivision = None
+        subdivisions = None
+        if app is not None:
+            subdivisions = list_subdivisions(app)
+            subdivision = remembered_subdivision(app, _user_id(update))
+            if subdivision is None and subdivisions:
+                subdivisions = subdivisions
+            elif subdivision is not None:
+                subdivisions = None
+        reply = build_reply(
+            update,
+            miniapp_url,
+            bot_username,
+            bot_user_id,
+            subdivision=subdivision,
+            subdivisions=subdivisions,
+        )
     if reply is None:
         return False
     key = _reply_key(reply)
@@ -173,6 +383,11 @@ def handle_update(update, client, miniapp_url="", bot_username="", bot_user_id=N
     previous = _last_reply_at.get(key)
     if previous is not None and now - previous < _REPLY_DEDUPE_SECONDS:
         return False
+    if reply.get("callback_id"):
+        try:
+            client.answer_callback(reply["callback_id"], "Сохранено")
+        except (MaxApiError, OSError):
+            pass
     client.send_message(
         user_id=reply["user_id"],
         chat_id=reply["chat_id"],
@@ -207,7 +422,7 @@ def _poll_loop(app, client):
             for update in data.get("updates") or []:
                 try:
                     handle_update(
-                        update, client, miniapp_url, bot_username, bot_user_id
+                        update, client, miniapp_url, bot_username, bot_user_id, app
                     )
                 except MaxApiError as exc:
                     app.logger.error("MAX update was not delivered: %s", exc.detail or exc)

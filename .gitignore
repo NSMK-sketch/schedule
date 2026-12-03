@@ -26,6 +26,12 @@ Thumbs.db
 .coverage
 htmlcov/
 
+# Local generators
+tools/node_modules/
+tools/preview/
+tools/tickets_preview.pdf
+tools/package-lock.json
+
 # Environment files
 .env
 .env.*

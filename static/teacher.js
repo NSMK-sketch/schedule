@@ -23,8 +23,11 @@ const BELL = {
 };
 
 const STORAGE_KEY = "nsmk_teacher_id";
+const SUBDIVISION_KEY = "nsmk_teacher_subdivision_id";
 
 const state = {
+    subdivisions: [],
+    subdivisionId: "",
     teachers: [],
     teacherId: "",
     week: 1,
@@ -75,6 +78,27 @@ function writeTeacherToUrl(teacherId) {
         url.searchParams.delete("teacher_id");
     }
     window.history.replaceState({}, "", url);
+}
+
+function queryWithSubdivision(path) {
+    const joiner = path.includes("?") ? "&" : "?";
+    return `${path}${joiner}subdivision_id=${encodeURIComponent(state.subdivisionId)}`;
+}
+
+function fillSubdivisions() {
+    const select = $("#subdivision-select");
+    select.innerHTML = '<option value="">Выберите подразделение…</option>';
+    state.subdivisions.forEach((item) => {
+        const option = document.createElement("option");
+        option.value = String(item.id);
+        option.textContent = item.name;
+        select.append(option);
+    });
+    const exists = state.subdivisions.some((item) => String(item.id) === state.subdivisionId);
+    if (!exists) {
+        state.subdivisionId = "";
+    }
+    select.value = state.subdivisionId;
 }
 
 function fillTeachers() {
@@ -306,7 +330,9 @@ async function loadSchedule() {
     root.innerHTML = `<div class="loading-state">Загрузка расписания…</div>`;
     try {
         const data = await api(
-            `/api/public/teacher-schedule?teacher_id=${encodeURIComponent(state.teacherId)}&week=${state.week}`,
+            queryWithSubdivision(
+                `/api/public/teacher-schedule?teacher_id=${encodeURIComponent(state.teacherId)}&week=${state.week}`,
+            ),
         );
         state.teacher = data.teacher;
         state.lessons = data.lessons || [];
@@ -343,11 +369,53 @@ function setTeacher(teacherId) {
     loadSchedule();
 }
 
+async function setSubdivision(subdivisionId) {
+    state.subdivisionId = subdivisionId ? String(subdivisionId) : "";
+    if (state.subdivisionId) {
+        localStorage.setItem(SUBDIVISION_KEY, state.subdivisionId);
+    } else {
+        localStorage.removeItem(SUBDIVISION_KEY);
+    }
+    $("#subdivision-select").value = state.subdivisionId;
+    state.teachers = state.subdivisionId
+        ? await api(queryWithSubdivision("/api/public/teachers"))
+        : [];
+    const previous = state.teacherId;
+    fillTeachers();
+    if (state.teacherId !== previous) {
+        if (state.teacherId) {
+            localStorage.setItem(STORAGE_KEY, state.teacherId);
+        } else {
+            localStorage.removeItem(STORAGE_KEY);
+        }
+        writeTeacherToUrl(state.teacherId);
+    }
+    await loadSchedule();
+}
+
 async function init() {
     const fromUrl = readTeacherFromUrl();
     const fromStorage = localStorage.getItem(STORAGE_KEY) || "";
     try {
-        state.teachers = await api("/api/public/teachers");
+        state.subdivisions = await api("/api/public/subdivisions");
+    } catch (error) {
+        $("#schedule-root").innerHTML = `<div class="error-state">${esc(error.message)}</div>`;
+        return;
+    }
+    const storedSubdivision = localStorage.getItem(SUBDIVISION_KEY) || "";
+    state.subdivisionId = state.subdivisions.some((item) => String(item.id) === storedSubdivision)
+        ? storedSubdivision
+        : state.subdivisions[0]
+          ? String(state.subdivisions[0].id)
+          : "";
+    if (state.subdivisionId) {
+        localStorage.setItem(SUBDIVISION_KEY, state.subdivisionId);
+    }
+    fillSubdivisions();
+    try {
+        state.teachers = state.subdivisionId
+            ? await api(queryWithSubdivision("/api/public/teachers"))
+            : [];
     } catch (error) {
         $("#schedule-root").innerHTML = `<div class="error-state">${esc(error.message)}</div>`;
         return;
@@ -355,6 +423,11 @@ async function init() {
 
     state.teacherId = fromUrl || fromStorage || "";
     fillTeachers();
+    $("#subdivision-select").addEventListener("change", (event) => {
+        setSubdivision(event.target.value).catch((error) => {
+            $("#schedule-root").innerHTML = `<div class="error-state">${esc(error.message)}</div>`;
+        });
+    });
     $("#teacher-select").addEventListener("change", (event) => {
         setTeacher(event.target.value);
     });

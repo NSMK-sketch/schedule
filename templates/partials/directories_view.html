@@ -10,7 +10,7 @@
                 <h2 id="directory-heading">Группы</h2>
                 <p id="directory-description">Учебные группы колледжа</p>
             </div>
-            <div class="glpi-header-actions admin-only">
+            <div class="glpi-header-actions edit-only">
                 <button
                     id="directory-import-button"
                     class="button button-secondary hidden"
@@ -18,6 +18,22 @@
                     title="Импорт из Excel"
                 >
                     Импорт Excel
+                </button>
+                <button
+                    id="directory-import-csv-button"
+                    class="button button-secondary"
+                    type="button"
+                    title="Импорт из CSV"
+                >
+                    Импорт CSV
+                </button>
+                <button
+                    id="directory-export-csv-button"
+                    class="button button-secondary"
+                    type="button"
+                    title="Экспорт в CSV"
+                >
+                    Экспорт CSV
                 </button>
                 <button
                     id="directory-clear-button"
@@ -36,6 +52,13 @@
                 class="hidden"
                 type="file"
                 accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                hidden
+            >
+            <input
+                id="directory-import-csv-file"
+                class="hidden"
+                type="file"
+                accept=".csv,text/csv"
                 hidden
             >
         </div>

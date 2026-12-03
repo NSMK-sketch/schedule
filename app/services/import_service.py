@@ -52,14 +52,19 @@ def resolve_import_path(name: str, uploaded_path: Path | None = None) -> Path:
     return path
 
 
-def import_groups(path: Path | None = None) -> dict:
+def import_groups(path: Path | None = None, subdivision_id: int | None = None) -> dict:
     file_path = resolve_import_path("groups", path)
+    if subdivision_id is None:
+        raise ValueError("Выберите подразделение.")
     items = parse_groups_rows(read_xlsx_rows(file_path))
     db = get_db()
 
     existing = {
         row["name"].casefold(): row["id"]
-        for row in db.execute("SELECT id, name FROM groups_ref")
+        for row in db.execute(
+            "SELECT id, name FROM groups_ref WHERE subdivision_id = ?",
+            (subdivision_id,),
+        )
     }
 
     created = 0
@@ -81,10 +86,10 @@ def import_groups(path: Path | None = None) -> dict:
         else:
             db.execute(
                 """
-                INSERT INTO groups_ref (name, speciality, course)
-                VALUES (?, ?, ?)
-                """,
-                (item["name"], item["speciality"], item["course"]),
+            INSERT INTO groups_ref (subdivision_id, name, speciality, course)
+            VALUES (?, ?, ?, ?)
+            """,
+            (subdivision_id, item["name"], item["speciality"], item["course"]),
             )
             created += 1
 
@@ -99,14 +104,22 @@ def import_groups(path: Path | None = None) -> dict:
     }
 
 
-def import_teachers(path: Path | None = None) -> dict:
+def import_teachers(path: Path | None = None, subdivision_id: int | None = None) -> dict:
     file_path = resolve_import_path("teachers", path)
+    if subdivision_id is None:
+        raise ValueError("Выберите подразделение.")
     items = parse_teachers_rows(read_xlsx_rows(file_path))
     db = get_db()
 
     existing = {
         row["full_name"].casefold(): dict(row)
-        for row in db.execute("SELECT id, full_name, short_name, color FROM teachers")
+        for row in db.execute(
+            """
+            SELECT id, full_name, short_name, color FROM teachers
+            WHERE subdivision_id = ?
+            """,
+            (subdivision_id,),
+        )
     }
 
     created = 0
@@ -131,10 +144,10 @@ def import_teachers(path: Path | None = None) -> dict:
             color_index += 1
             db.execute(
                 """
-                INSERT INTO teachers (full_name, short_name, color)
-                VALUES (?, ?, ?)
-                """,
-                (item["full_name"], short_name or "ПРП", color),
+            INSERT INTO teachers (subdivision_id, full_name, short_name, color)
+            VALUES (?, ?, ?, ?)
+            """,
+            (subdivision_id, item["full_name"], short_name or "ПРП", color),
             )
             created += 1
 
@@ -149,14 +162,19 @@ def import_teachers(path: Path | None = None) -> dict:
     }
 
 
-def import_classrooms(path: Path | None = None) -> dict:
+def import_classrooms(path: Path | None = None, subdivision_id: int | None = None) -> dict:
     file_path = resolve_import_path("classrooms", path)
+    if subdivision_id is None:
+        raise ValueError("Выберите подразделение.")
     items = parse_classrooms_rows(read_xlsx_rows(file_path))
     db = get_db()
 
     existing = {
         row["name"].casefold(): row["id"]
-        for row in db.execute("SELECT id, name FROM classrooms")
+        for row in db.execute(
+            "SELECT id, name FROM classrooms WHERE subdivision_id = ?",
+            (subdivision_id,),
+        )
     }
 
     created = 0
@@ -177,10 +195,10 @@ def import_classrooms(path: Path | None = None) -> dict:
         else:
             db.execute(
                 """
-                INSERT INTO classrooms (name, room_type, seats)
-                VALUES (?, ?, ?)
-                """,
-                (item["name"], item["room_type"], item["seats"]),
+            INSERT INTO classrooms (subdivision_id, name, room_type, seats)
+            VALUES (?, ?, ?, ?)
+            """,
+            (subdivision_id, item["name"], item["room_type"], item["seats"]),
             )
             created += 1
 
@@ -195,41 +213,126 @@ def import_classrooms(path: Path | None = None) -> dict:
     }
 
 
-def clear_directory(name: str) -> dict:
-    """Delete every row in a reference table (and related schedule links)."""
+def clear_directory(name: str, subdivision_id: int) -> dict:
+    """Delete one subdivision's rows in a reference table."""
     db = get_db()
+    scope = int(subdivision_id)
 
     if name == "groups":
-        # Every lesson references a group — clearing groups clears the schedule.
-        db.execute("DELETE FROM draft_lessons")
-        removed_lessons = db.execute("DELETE FROM lessons").rowcount
-        removed_items = db.execute("DELETE FROM groups_ref").rowcount
-    elif name == "teachers":
-        db.execute("DELETE FROM draft_lessons")
-        removed_lessons = db.execute("DELETE FROM lessons").rowcount
-        db.execute("DELETE FROM teacher_subjects")
-        removed_items = db.execute("DELETE FROM teachers").rowcount
-    elif name == "subjects":
-        db.execute("DELETE FROM draft_lessons WHERE subject_id IS NOT NULL")
+        db.execute(
+            """
+            DELETE FROM draft_lessons
+            WHERE draft_id IN (
+                SELECT id FROM schedule_drafts WHERE subdivision_id = ?
+            )
+            """,
+            (scope,),
+        )
         removed_lessons = db.execute(
-            "DELETE FROM lessons WHERE subject_id IS NOT NULL"
+            "DELETE FROM lessons WHERE subdivision_id = ?",
+            (scope,),
         ).rowcount
-        db.execute("DELETE FROM teacher_subjects")
-        removed_items = db.execute("DELETE FROM subjects").rowcount
+        removed_items = db.execute(
+            "DELETE FROM groups_ref WHERE subdivision_id = ?",
+            (scope,),
+        ).rowcount
+    elif name == "teachers":
+        db.execute(
+            """
+            DELETE FROM draft_lessons
+            WHERE draft_id IN (
+                SELECT id FROM schedule_drafts WHERE subdivision_id = ?
+            )
+            """,
+            (scope,),
+        )
+        removed_lessons = db.execute(
+            "DELETE FROM lessons WHERE subdivision_id = ?",
+            (scope,),
+        ).rowcount
+        db.execute(
+            """
+            DELETE FROM teacher_subjects
+            WHERE teacher_id IN (SELECT id FROM teachers WHERE subdivision_id = ?)
+            """,
+            (scope,),
+        )
+        removed_items = db.execute(
+            "DELETE FROM teachers WHERE subdivision_id = ?",
+            (scope,),
+        ).rowcount
+    elif name == "subjects":
+        db.execute(
+            """
+            DELETE FROM draft_lessons
+            WHERE subject_id IS NOT NULL
+              AND draft_id IN (
+                  SELECT id FROM schedule_drafts WHERE subdivision_id = ?
+              )
+            """,
+            (scope,),
+        )
+        removed_lessons = db.execute(
+            """
+            DELETE FROM lessons
+            WHERE subdivision_id = ? AND subject_id IS NOT NULL
+            """,
+            (scope,),
+        ).rowcount
+        db.execute(
+            """
+            DELETE FROM teacher_subjects
+            WHERE subject_id IN (SELECT id FROM subjects WHERE subdivision_id = ?)
+            """,
+            (scope,),
+        )
+        removed_items = db.execute(
+            "DELETE FROM subjects WHERE subdivision_id = ?",
+            (scope,),
+        ).rowcount
     elif name == "classrooms":
         db.execute(
-            "UPDATE lessons SET classroom_id = NULL WHERE classroom_id IS NOT NULL"
+            """
+            UPDATE lessons
+            SET classroom_id = NULL
+            WHERE subdivision_id = ? AND classroom_id IS NOT NULL
+            """,
+            (scope,),
         )
         db.execute(
-            "UPDATE lessons SET classroom2_id = NULL WHERE classroom2_id IS NOT NULL"
+            """
+            UPDATE lessons
+            SET classroom2_id = NULL
+            WHERE subdivision_id = ? AND classroom2_id IS NOT NULL
+            """,
+            (scope,),
         )
         db.execute(
-            "UPDATE draft_lessons SET classroom_id = NULL WHERE classroom_id IS NOT NULL"
+            """
+            UPDATE draft_lessons
+            SET classroom_id = NULL
+            WHERE classroom_id IS NOT NULL
+              AND draft_id IN (
+                  SELECT id FROM schedule_drafts WHERE subdivision_id = ?
+              )
+            """,
+            (scope,),
         )
         db.execute(
-            "UPDATE draft_lessons SET classroom2_id = NULL WHERE classroom2_id IS NOT NULL"
+            """
+            UPDATE draft_lessons
+            SET classroom2_id = NULL
+            WHERE classroom2_id IS NOT NULL
+              AND draft_id IN (
+                  SELECT id FROM schedule_drafts WHERE subdivision_id = ?
+              )
+            """,
+            (scope,),
         )
-        removed_items = db.execute("DELETE FROM classrooms").rowcount
+        removed_items = db.execute(
+            "DELETE FROM classrooms WHERE subdivision_id = ?",
+            (scope,),
+        ).rowcount
         removed_lessons = 0
     else:
         raise ValueError("Неизвестный справочник.")

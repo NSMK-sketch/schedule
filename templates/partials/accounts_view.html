@@ -1,0 +1,47 @@
+<section id="accounts-view" class="content-section hidden">
+    <div class="glpi-header">
+        <div>
+            <h2>Учётные записи</h2>
+            <p>Подразделения и редакторы, которые ведут их расписание и замены.</p>
+        </div>
+    </div>
+
+    <div class="accounts-grid">
+        <section class="accounts-card">
+            <div class="accounts-card-head">
+                <h3>Подразделения</h3>
+                <form id="subdivision-form" class="accounts-inline">
+                    <input id="subdivision-name" type="text" maxlength="80" placeholder="Название" required>
+                    <button class="button button-primary" type="submit">Добавить</button>
+                </form>
+            </div>
+            <div id="subdivision-list" class="accounts-list"></div>
+        </section>
+
+        <section class="accounts-card">
+            <div class="accounts-card-head">
+                <h3>Редакторы</h3>
+            </div>
+            <form id="editor-form" class="accounts-form">
+                <input type="hidden" id="editor-id" value="">
+                <label>
+                    Логин
+                    <input id="editor-username" type="text" maxlength="32" autocomplete="off" required>
+                </label>
+                <label>
+                    Пароль
+                    <input id="editor-password" type="password" autocomplete="new-password" placeholder="Не короче 8 символов">
+                </label>
+                <fieldset id="editor-subdivisions">
+                    <legend>Подразделения</legend>
+                </fieldset>
+                <div class="accounts-form-actions">
+                    <button class="button button-primary" type="submit">Сохранить</button>
+                    <button class="button button-secondary" id="editor-reset" type="button">Новый</button>
+                </div>
+                <p id="editor-form-error" class="form-error" hidden></p>
+            </form>
+            <div id="editor-list" class="accounts-list"></div>
+        </section>
+    </div>
+</section>

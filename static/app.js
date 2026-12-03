@@ -276,7 +276,7 @@ function lessonPayloadFromState(lesson, overrides = {}) {
         teacher2_id: lesson.teacher2_id ?? null,
         classroom_id: lesson.classroom_id ?? null,
         classroom2_id: lesson.classroom2_id ?? null,
-        lesson_type: lesson.lesson_type || "Лекция",
+        lesson_type: lesson.lesson_type || "",
         note: lesson.note || "",
         ...overrides,
     };
@@ -348,9 +348,14 @@ function isAdmin() {
     return state.user?.role === "admin";
 }
 
+function canEdit() {
+    return state.user?.role === "admin" || state.user?.role === "editor";
+}
+
 function roleTitle(role) {
     return {
         admin: "Администратор",
+        editor: "Редактор",
         teacher: "Преподаватель",
     }[role] || role;
 }
@@ -397,6 +402,10 @@ function showApp() {
     document
         .querySelectorAll(".admin-only")
         .forEach((node) => node.classList.toggle("hidden", !isAdmin()));
+    document
+        .querySelectorAll(".edit-only")
+        .forEach((node) => node.classList.toggle("hidden", !canEdit()));
+    renderSubdivisionSwitcher();
 }
 
 function setDirectoriesOpen(open) {
@@ -429,13 +438,16 @@ async function loadData() {
     Object.assign(state, data);
     state.draftId = draftId;
     state.draftName = draftName;
+    state.subdivisions = data.subdivisions || [];
+    state.subdivisionId = data.subdivision_id ?? null;
+    renderSubdivisionSwitcher();
 
     await Promise.all([loadLessons(), loadDrafts()]);
     render();
 }
 
 async function loadDrafts() {
-    if (!isAdmin()) {
+    if (!canEdit()) {
         state.drafts = [];
         return;
     }
@@ -606,7 +618,10 @@ function renderDirectoryCounts() {
 }
 
 function switchView(view, directory = null) {
-    if ((view === "directory" || view === "drafts") && !isAdmin()) {
+    if ((view === "directory" || view === "drafts") && !canEdit()) {
+        return;
+    }
+    if (view === "accounts" && !isAdmin()) {
         return;
     }
 
@@ -630,12 +645,14 @@ function switchView(view, directory = null) {
             item.dataset.view === "directory" &&
             view === "directory" &&
             item.dataset.directory === state.directory;
-        item.classList.toggle("active", Boolean(isSchedule || isDirectory || isDrafts));
+        const isAccounts = item.dataset.view === "accounts" && view === "accounts";
+        item.classList.toggle("active", Boolean(isSchedule || isDirectory || isDrafts || isAccounts));
     });
 
     $("#schedule-view").classList.toggle("hidden", view !== "schedule");
     $("#directories-view").classList.toggle("hidden", view !== "directory");
     $("#drafts-view")?.classList.toggle("hidden", view !== "drafts");
+    $("#accounts-view")?.classList.toggle("hidden", view !== "accounts");
 
     const tools = $("#side-schedule-tools");
     if (tools) {
@@ -648,6 +665,9 @@ function switchView(view, directory = null) {
     }
     if (view === "drafts") {
         renderDrafts();
+    }
+    if (view === "accounts") {
+        loadAccounts().catch((error) => toast(error.message, "error"));
     }
 }
 
@@ -1011,7 +1031,7 @@ function createScheduleCell(weekday, period, groupId) {
     cell.dataset.period = period;
     cell.dataset.groupId = groupId;
 
-    if (!isAdmin()) {
+    if (!canEdit()) {
         return cell;
     }
 
@@ -1079,7 +1099,7 @@ async function placeTeacherWithoutSubject(teacherId, weekday, period, groupId) {
                 teacher_id: teacherId,
                 subject_id: null,
                 classroom_id: null,
-                lesson_type: "Лекция",
+                lesson_type: "",
                 note: "",
             }),
         });
@@ -1095,13 +1115,13 @@ function createCard(lesson) {
     const hasSubject = Boolean(lesson.subject_id && lesson.subject_name);
     const split = isSplitLesson(lesson);
     card.className = `lesson-card${hasSubject ? "" : " lesson-card-pending"}`;
-    card.draggable = isAdmin();
+    card.draggable = canEdit();
     card.style.setProperty(
         "--lesson-color",
         lesson.teacher_color || lesson.subject_color || "#6366f1",
     );
 
-    const deleteButton = isAdmin()
+    const deleteButton = canEdit()
         ? '<button class="card-delete" title="Удалить">×</button>'
         : "";
     const teacher1 = shortTeacherName(lesson, 1);
@@ -1122,7 +1142,7 @@ function createCard(lesson) {
     `;
     card.title = [teacherLabel, subject, roomLabel || null].filter(Boolean).join(" · ");
 
-    if (isAdmin()) {
+    if (canEdit()) {
         card.addEventListener("dragstart", (event) => {
             event.dataTransfer.setData("lesson-id", lesson.id);
         });
@@ -1153,7 +1173,7 @@ function createCard(lesson) {
 }
 
 async function moveLesson(id, weekday, period, groupId) {
-    if (!isAdmin()) {
+    if (!canEdit()) {
         return;
     }
 
@@ -1410,7 +1430,7 @@ function updateLessonSubjects(selectedSubjectId = null, preferEmpty = false) {
 }
 
 function openLesson(lesson = {}) {
-    if (!isAdmin()) {
+    if (!canEdit()) {
         return;
     }
 
@@ -1450,7 +1470,6 @@ function openLesson(lesson = {}) {
             ? !lesson.subject_id
             : Boolean(lesson.teacher_id && !lesson.subject_id);
     updateLessonSubjects(lesson.subject_id || null, preferEmptySubject);
-    $("#lesson-type").value = lesson.lesson_type || "Лекция";
     $("#lesson-note").value = lesson.note || "";
 
     $("#delete-lesson-button").classList.toggle("hidden", !lesson.id);
@@ -1460,7 +1479,7 @@ function openLesson(lesson = {}) {
 async function saveLesson(event) {
     event.preventDefault();
 
-    if (!isAdmin()) {
+    if (!canEdit()) {
         toast("Изменять расписание может только администратор.", "error");
         return;
     }
@@ -1468,6 +1487,9 @@ async function saveLesson(event) {
     const id = $("#lesson-id").value;
     const subjectValue = $("#lesson-subject").value;
     const split = Boolean($("#lesson-split")?.checked);
+    const existing = id
+        ? state.lessons.find((item) => String(item.id) === String(id))
+        : null;
     const data = {
         week: Number($("#lesson-week").value),
         weekday: Number($("#lesson-day").value),
@@ -1484,7 +1506,7 @@ async function saveLesson(event) {
         classroom2_id: split && $("#lesson-classroom2").value
             ? Number($("#lesson-classroom2").value)
             : null,
-        lesson_type: $("#lesson-type").value.trim(),
+        lesson_type: existing?.lesson_type || "",
         note: $("#lesson-note").value.trim(),
     };
 
@@ -1500,11 +1522,6 @@ async function saveLesson(event) {
 
     if (split && data.teacher2_id === data.teacher_id) {
         toast("Для подгрупп нужны два разных преподавателя.", "error");
-        return;
-    }
-
-    if (!data.lesson_type) {
-        toast("Укажите тип занятия.", "error");
         return;
     }
 
@@ -1543,7 +1560,7 @@ async function saveLesson(event) {
 async function deleteCurrentLesson() {
     const id = $("#lesson-id").value;
 
-    if (!id || !isAdmin()) {
+    if (!id || !canEdit()) {
         return;
     }
 
@@ -1583,7 +1600,7 @@ function renderTeachersPanel() {
                 .filter(Boolean);
 
             item.innerHTML = `
-                <button type="button" class="teacher-main" aria-expanded="${state.expandedTeachers.has(Number(teacher.id))}" title="${isAdmin() ? "Перетащите преподавателя в расписание" : esc(displayName)}">
+                <button type="button" class="teacher-main" aria-expanded="${state.expandedTeachers.has(Number(teacher.id))}" title="${canEdit() ? "Перетащите преподавателя в расписание" : esc(displayName)}">
                     <span class="teacher-avatar" style="--teacher-color:${esc(teacher.color || "#6366f1")}">
                         ${esc((teacher.short_name || getTeacherShortName(teacher.full_name) || "").slice(0, 3).toUpperCase())}
                     </span>
@@ -1603,11 +1620,11 @@ function renderTeachersPanel() {
                 assignedSubjects.forEach((subject) => {
                     const subjectItem = document.createElement("div");
                     subjectItem.className = "teacher-subject-draggable";
-                    subjectItem.draggable = isAdmin();
+                    subjectItem.draggable = canEdit();
                     subjectItem.textContent = subject.name;
-                    subjectItem.title = isAdmin() ? "Перетащите дисциплину в расписание" : subject.name;
+                    subjectItem.title = canEdit() ? "Перетащите дисциплину в расписание" : subject.name;
 
-                    if (isAdmin()) {
+                    if (canEdit()) {
                         subjectItem.addEventListener("dragstart", (event) => {
                             event.stopPropagation();
                             event.dataTransfer.setData("teacher-id", String(teacher.id));
@@ -1621,7 +1638,7 @@ function renderTeachersPanel() {
             }
 
             const mainButton = item.querySelector(".teacher-main");
-            if (isAdmin()) {
+            if (canEdit()) {
                 mainButton.draggable = true;
                 mainButton.addEventListener("dragstart", (event) => {
                     event.dataTransfer.setData("teacher-id", String(teacher.id));
@@ -1848,7 +1865,7 @@ function pluralRecords(count) {
 }
 
 function openTeacherSubjects(teacher) {
-    if (!isAdmin()) {
+    if (!canEdit()) {
         return;
     }
 
@@ -1877,7 +1894,7 @@ function openTeacherSubjects(teacher) {
 async function saveTeacherSubjects(event) {
     event.preventDefault();
 
-    if (!isAdmin()) {
+    if (!canEdit()) {
         return;
     }
 
@@ -1899,7 +1916,7 @@ async function saveTeacherSubjects(event) {
 }
 
 async function importDirectory(type, { pickFile = false } = {}) {
-    if (!isAdmin()) {
+    if (!canEdit()) {
         toast("Импортировать справочники может только администратор.", "error");
         return;
     }
@@ -1937,6 +1954,71 @@ async function importDirectory(type, { pickFile = false } = {}) {
     await runDirectoryImport(type, null);
 }
 
+async function importDirectoryCsv(type) {
+    if (!canEdit()) {
+        toast("Импортировать справочники может только администратор.", "error");
+        return;
+    }
+
+    if (!DIRECTORY_META[type]) {
+        return;
+    }
+
+    const message =
+        "Импортировать CSV в этот справочник? " +
+        "Существующие записи с тем же названием будут обновлены. " +
+        "Шаблон колонок — в README.";
+
+    if (!(await confirmDialog(message, "Импорт CSV", "Выбрать файл"))) {
+        return;
+    }
+
+    const input = $("#directory-import-csv-file");
+    if (!input) {
+        return;
+    }
+    input.dataset.importType = type;
+    input.click();
+}
+
+async function runDirectoryCsvImport(type, file) {
+    try {
+        const formData = new FormData();
+        formData.append("file", file);
+        const result = await apiUpload(`/api/${type}/import-csv`, formData);
+
+        const parts = [];
+        if (result.created) {
+            parts.push(`добавлено: ${result.created}`);
+        }
+        if (result.updated) {
+            parts.push(`обновлено: ${result.updated}`);
+        }
+        if (result.skipped_subjects?.length) {
+            parts.push(`неизвестные дисциплины: ${result.skipped_subjects.length}`);
+        }
+        toast(
+            parts.length
+                ? `Импорт «${result.source || "CSV"}»: ${parts.join(", ")}.`
+                : `Импорт CSV завершён (${result.total || 0} записей).`,
+        );
+        await loadData();
+    } catch (error) {
+        toast(error.message, "error");
+    }
+}
+
+function exportDirectoryCsv(type) {
+    if (!canEdit()) {
+        toast("Выгружать справочники может только администратор.", "error");
+        return;
+    }
+    if (!DIRECTORY_META[type]) {
+        return;
+    }
+    window.location.href = `/api/${type}/export.csv`;
+}
+
 async function runDirectoryImport(type, file) {
     try {
         let result;
@@ -1967,7 +2049,7 @@ async function runDirectoryImport(type, file) {
 }
 
 async function clearDirectory(type) {
-    if (!isAdmin()) {
+    if (!canEdit()) {
         toast("Очищать справочники может только администратор.", "error");
         return;
     }
@@ -2008,7 +2090,7 @@ async function clearDirectory(type) {
 }
 
 function openDirectory(type, item = null) {
-    if (!isAdmin()) {
+    if (!canEdit()) {
         return;
     }
 
@@ -2123,7 +2205,7 @@ async function saveDirectory(event) {
 
     clearDirectoryError();
 
-    if (!isAdmin()) {
+    if (!canEdit()) {
         showDirectoryError("Только администратор может изменять справочники.");
         return;
     }
@@ -2239,7 +2321,7 @@ function exportExcel() {
 async function copyWeek(event) {
     event.preventDefault();
 
-    if (!isAdmin()) {
+    if (!canEdit()) {
         toast("Копировать расписание может только администратор.", "error");
         return;
     }
@@ -2320,7 +2402,7 @@ function renderDraftTabs() {
         return;
     }
 
-    const show = isAdmin() && state.view === "schedule";
+    const show = canEdit() && state.view === "schedule";
     bar.classList.toggle("hidden", !show);
     if (!show) {
         return;
@@ -2451,7 +2533,7 @@ async function openDraft(draft) {
 }
 
 function openDraftDialog(draft = null) {
-    if (!isAdmin()) {
+    if (!canEdit()) {
         return;
     }
     $("#draft-id").value = draft ? String(draft.id) : "";
@@ -2470,7 +2552,7 @@ function openDraftDialog(draft = null) {
 
 async function saveDraft(event) {
     event.preventDefault();
-    if (!isAdmin()) {
+    if (!canEdit()) {
         return;
     }
 
@@ -2694,12 +2776,250 @@ async function submitMaxReset(event) {
     }
 }
 
+function renderSubdivisionSwitcher() {
+    const select = $("#subdivision-select");
+    if (!select) {
+        return;
+    }
+    const items = state.subdivisions || [];
+    select.innerHTML = "";
+    if (!items.length) {
+        const option = document.createElement("option");
+        option.value = "";
+        option.textContent = "Нет подразделений";
+        select.appendChild(option);
+        select.disabled = true;
+        return;
+    }
+    items.forEach((item) => {
+        const option = document.createElement("option");
+        option.value = String(item.id);
+        option.textContent = item.name;
+        select.appendChild(option);
+    });
+    select.disabled = items.length < 2;
+    select.value = String(state.subdivisionId || items[0].id);
+}
+
+async function changeSubdivision(event) {
+    const subdivisionId = Number(event.target.value);
+    if (!subdivisionId || subdivisionId === Number(state.subdivisionId)) {
+        return;
+    }
+    try {
+        await api("/api/session/subdivision", {
+            method: "POST",
+            body: JSON.stringify({ subdivision_id: subdivisionId }),
+        });
+        state.draftId = null;
+        state.draftName = "";
+        await loadData();
+    } catch (error) {
+        toast(error.message, "error");
+        renderSubdivisionSwitcher();
+    }
+}
+
+function subdivisionName(id) {
+    const found = (state.accountSubdivisions || state.subdivisions || []).find(
+        (item) => Number(item.id) === Number(id),
+    );
+    return found ? found.name : "";
+}
+
+function renderEditorSubdivisionChecks(selected) {
+    const box = $("#editor-subdivisions");
+    if (!box) {
+        return;
+    }
+    const chosen = new Set((selected || []).map(Number));
+    box.querySelectorAll("label").forEach((node) => node.remove());
+    (state.accountSubdivisions || []).forEach((item) => {
+        const label = document.createElement("label");
+        label.innerHTML = `<input type="checkbox" value="${item.id}" ${
+            chosen.has(Number(item.id)) ? "checked" : ""
+        }> ${esc(item.name)}`;
+        box.appendChild(label);
+    });
+}
+
+function resetEditorForm() {
+    $("#editor-id").value = "";
+    $("#editor-username").value = "";
+    $("#editor-username").disabled = false;
+    $("#editor-password").value = "";
+    $("#editor-password").required = true;
+    $("#editor-form-error").hidden = true;
+    renderEditorSubdivisionChecks([]);
+}
+
+function renderAccounts() {
+    const subdivisions = state.accountSubdivisions || [];
+    const editors = state.editors || [];
+    const subdivisionList = $("#subdivision-list");
+    if (subdivisionList) {
+        subdivisionList.innerHTML = subdivisions
+            .map(
+                (item) => `
+                <div class="accounts-row">
+                    <span>${esc(item.name)}</span>
+                    <span>
+                        <button type="button" class="button button-secondary" data-rename-subdivision="${item.id}">Переименовать</button>
+                        <button type="button" class="button button-danger" data-delete-subdivision="${item.id}">Удалить</button>
+                    </span>
+                </div>`,
+            )
+            .join("") || `<p class="empty-state">Подразделений пока нет.</p>`;
+    }
+    const editorList = $("#editor-list");
+    if (editorList) {
+        editorList.innerHTML = editors
+            .map((editor) => {
+                const names = (editor.subdivision_ids || [])
+                    .map(subdivisionName)
+                    .filter(Boolean)
+                    .join(", ");
+                return `
+                <div class="accounts-row">
+                    <span><strong>${esc(editor.username)}</strong><br>${esc(names)}</span>
+                    <span>
+                        <button type="button" class="button button-secondary" data-edit-editor="${editor.id}">Изменить</button>
+                        <button type="button" class="button button-danger" data-delete-editor="${editor.id}">Удалить</button>
+                    </span>
+                </div>`;
+            })
+            .join("") || `<p class="empty-state">Редакторов пока нет.</p>`;
+    }
+    if (!$("#editor-id").value) {
+        renderEditorSubdivisionChecks([]);
+    }
+}
+
+async function loadAccounts() {
+    const [subdivisions, editors] = await Promise.all([
+        api("/api/subdivisions"),
+        api("/api/editors"),
+    ]);
+    state.accountSubdivisions = subdivisions;
+    state.editors = editors;
+    renderAccounts();
+}
+
+async function saveSubdivision(event) {
+    event.preventDefault();
+    const name = $("#subdivision-name").value.trim();
+    await api("/api/subdivisions", {
+        method: "POST",
+        body: JSON.stringify({ name }),
+    });
+    $("#subdivision-name").value = "";
+    await loadAccounts();
+    await loadData();
+    toast("Подразделение добавлено.");
+}
+
+async function saveEditor(event) {
+    event.preventDefault();
+    const error = $("#editor-form-error");
+    error.hidden = true;
+    const id = $("#editor-id").value;
+    const subdivisionIds = [...$("#editor-subdivisions").querySelectorAll("input:checked")].map(
+        (input) => Number(input.value),
+    );
+    const payload = {
+        username: $("#editor-username").value.trim(),
+        password: $("#editor-password").value,
+        subdivision_ids: subdivisionIds,
+    };
+    try {
+        if (id) {
+            const body = { subdivision_ids: subdivisionIds };
+            if (payload.password) {
+                body.password = payload.password;
+            }
+            await api(`/api/editors/${id}`, {
+                method: "PUT",
+                body: JSON.stringify(body),
+            });
+        } else {
+            await api("/api/editors", {
+                method: "POST",
+                body: JSON.stringify(payload),
+            });
+        }
+        resetEditorForm();
+        await loadAccounts();
+        toast("Редактор сохранён.");
+    } catch (err) {
+        error.textContent = err.message;
+        error.hidden = false;
+    }
+}
+
 function setup() {
     setupScheduleEdgeScroll();
 
     $("#login-form").addEventListener("submit", login);
 
     $("#logout-button").addEventListener("click", logout);
+    $("#subdivision-select")?.addEventListener("change", changeSubdivision);
+    $("#subdivision-form")?.addEventListener("submit", (event) => {
+        saveSubdivision(event).catch((error) => toast(error.message, "error"));
+    });
+    $("#editor-form")?.addEventListener("submit", saveEditor);
+    $("#editor-reset")?.addEventListener("click", resetEditorForm);
+    $("#accounts-view")?.addEventListener("click", async (event) => {
+        const renameId = event.target.closest("[data-rename-subdivision]")?.dataset.renameSubdivision;
+        const deleteSubdivisionId = event.target.closest("[data-delete-subdivision]")?.dataset.deleteSubdivision;
+        const editId = event.target.closest("[data-edit-editor]")?.dataset.editEditor;
+        const deleteEditorId = event.target.closest("[data-delete-editor]")?.dataset.deleteEditor;
+        try {
+            if (renameId) {
+                const current = (state.accountSubdivisions || []).find(
+                    (item) => String(item.id) === renameId,
+                );
+                const name = window.prompt("Название подразделения", current?.name || "");
+                if (!name || !name.trim()) {
+                    return;
+                }
+                await api(`/api/subdivisions/${renameId}`, {
+                    method: "PUT",
+                    body: JSON.stringify({ name: name.trim() }),
+                });
+                await loadAccounts();
+                await loadData();
+            } else if (deleteSubdivisionId) {
+                if (!(await confirmDialog("Удалить пустое подразделение?", "Подразделение", "Удалить"))) {
+                    return;
+                }
+                await api(`/api/subdivisions/${deleteSubdivisionId}`, { method: "DELETE" });
+                await loadAccounts();
+                await loadData();
+            } else if (editId) {
+                const editor = (state.editors || []).find((item) => String(item.id) === editId);
+                if (!editor) {
+                    return;
+                }
+                $("#editor-id").value = String(editor.id);
+                $("#editor-username").value = editor.username;
+                $("#editor-username").disabled = true;
+                $("#editor-password").value = "";
+                $("#editor-password").required = false;
+                renderEditorSubdivisionChecks(editor.subdivision_ids);
+            } else if (deleteEditorId) {
+                if (!(await confirmDialog("Удалить редактора?", "Редактор", "Удалить"))) {
+                    return;
+                }
+                await api(`/api/editors/${deleteEditorId}`, { method: "DELETE" });
+                if ($("#editor-id").value === deleteEditorId) {
+                    resetEditorForm();
+                }
+                await loadAccounts();
+            }
+        } catch (error) {
+            toast(error.message, "error");
+        }
+    });
     $("#max-settings-button")?.addEventListener("click", openMaxSettings);
     $("#max-settings-form")?.addEventListener("submit", saveMaxSettings);
     $("#max-settings-reset")?.addEventListener("click", openMaxReset);
@@ -2711,7 +3031,7 @@ function setup() {
     });
 
     $("#add-lesson-button").addEventListener("click", () => {
-        if (isAdmin()) {
+        if (canEdit()) {
             openLesson();
         }
     });
@@ -2720,7 +3040,7 @@ function setup() {
     $("#export-excel-button").addEventListener("click", exportExcel);
 
     $("#copy-week-button").addEventListener("click", () => {
-        if (!isAdmin()) {
+        if (!canEdit()) {
             return;
         }
 
@@ -2812,6 +3132,25 @@ function setup() {
             return;
         }
         await runDirectoryImport(type, file);
+    });
+
+    $("#directory-import-csv-button")?.addEventListener("click", () => {
+        importDirectoryCsv(state.directory);
+    });
+
+    $("#directory-export-csv-button")?.addEventListener("click", () => {
+        exportDirectoryCsv(state.directory);
+    });
+
+    $("#directory-import-csv-file")?.addEventListener("change", async (event) => {
+        const input = event.target;
+        const file = input.files?.[0];
+        const type = input.dataset.importType;
+        input.value = "";
+        if (!file || !type) {
+            return;
+        }
+        await runDirectoryCsvImport(type, file);
     });
 
     $("#directory-clear-button")?.addEventListener("click", () => {

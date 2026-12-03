@@ -405,23 +405,36 @@ def DAY_NAMES_REV(day: int) -> str:
 
 
 class Catalog:
-    def __init__(self, db):
+    def __init__(self, db, subdivision_id):
         self.db = db
+        self.subdivision_id = int(subdivision_id)
         self.groups = {
             row["name"].casefold(): row["id"]
-            for row in db.execute("SELECT id, name FROM groups_ref")
+            for row in db.execute(
+                "SELECT id, name FROM groups_ref WHERE subdivision_id = ?",
+                (self.subdivision_id,),
+            )
         }
         self.teachers = {
             person_key(row["full_name"]): row["id"]
-            for row in db.execute("SELECT id, full_name FROM teachers")
+            for row in db.execute(
+                "SELECT id, full_name FROM teachers WHERE subdivision_id = ?",
+                (self.subdivision_id,),
+            )
         }
         self.subjects = {
             row["name"].casefold(): row["id"]
-            for row in db.execute("SELECT id, name FROM subjects")
+            for row in db.execute(
+                "SELECT id, name FROM subjects WHERE subdivision_id = ?",
+                (self.subdivision_id,),
+            )
         }
         self.classrooms = {
             row["name"].casefold(): row["id"]
-            for row in db.execute("SELECT id, name FROM classrooms")
+            for row in db.execute(
+                "SELECT id, name FROM classrooms WHERE subdivision_id = ?",
+                (self.subdivision_id,),
+            )
         }
         self._teacher_color_index = 0
         self.created = {
@@ -438,8 +451,11 @@ class Catalog:
         if key in self.groups:
             return self.groups[key]
         cursor = self.db.execute(
-            "INSERT INTO groups_ref (name, speciality, course) VALUES (?, ?, ?)",
-            (name, guess_speciality(name), guess_course(name)),
+            """
+            INSERT INTO groups_ref (subdivision_id, name, speciality, course)
+            VALUES (?, ?, ?, ?)
+            """,
+            (self.subdivision_id, name, guess_speciality(name), guess_course(name)),
         )
         group_id = cursor.lastrowid
         self.groups[key] = group_id
@@ -453,8 +469,11 @@ class Catalog:
         color = TEACHER_COLORS[self._teacher_color_index % len(TEACHER_COLORS)]
         self._teacher_color_index += 1
         cursor = self.db.execute(
-            "INSERT INTO teachers (full_name, short_name, color) VALUES (?, ?, ?)",
-            (clean_spaces(name), short_name_from_full(name), color),
+            """
+            INSERT INTO teachers (subdivision_id, full_name, short_name, color)
+            VALUES (?, ?, ?, ?)
+            """,
+            (self.subdivision_id, clean_spaces(name), short_name_from_full(name), color),
         )
         teacher_id = cursor.lastrowid
         self.teachers[key] = teacher_id
@@ -466,8 +485,11 @@ class Catalog:
         if key in self.subjects:
             return self.subjects[key]
         cursor = self.db.execute(
-            "INSERT INTO subjects (name, short_name, color) VALUES (?, ?, ?)",
-            (name, subject_short(name), "#6366f1"),
+            """
+            INSERT INTO subjects (subdivision_id, name, short_name, color)
+            VALUES (?, ?, ?, ?)
+            """,
+            (self.subdivision_id, name, subject_short(name), "#6366f1"),
         )
         subject_id = cursor.lastrowid
         self.subjects[key] = subject_id
@@ -484,8 +506,11 @@ class Catalog:
         if any(token in key for token in ("спорт", "тир", "мастер", "библио", "геодез")):
             room_type = name
         cursor = self.db.execute(
-            "INSERT INTO classrooms (name, room_type, seats) VALUES (?, ?, NULL)",
-            (name, room_type),
+            """
+            INSERT INTO classrooms (subdivision_id, name, room_type, seats)
+            VALUES (?, ?, ?, NULL)
+            """,
+            (self.subdivision_id, name, room_type),
         )
         classroom_id = cursor.lastrowid
         self.classrooms[key] = classroom_id
@@ -504,21 +529,35 @@ class Catalog:
             self.created["links"] += 1
 
 
-def wipe_schedule_data(db) -> None:
-    db.execute("DELETE FROM lessons")
-    db.execute("DELETE FROM teacher_subjects")
-    db.execute("DELETE FROM groups_ref")
-    db.execute("DELETE FROM teachers")
-    db.execute("DELETE FROM subjects")
-    db.execute("DELETE FROM classrooms")
+def wipe_schedule_data(db, subdivision_id) -> None:
+    scope = int(subdivision_id)
+    db.execute("DELETE FROM lessons WHERE subdivision_id = ?", (scope,))
+    db.execute(
+        """
+        DELETE FROM teacher_subjects
+        WHERE teacher_id IN (SELECT id FROM teachers WHERE subdivision_id = ?)
+           OR subject_id IN (SELECT id FROM subjects WHERE subdivision_id = ?)
+        """,
+        (scope, scope),
+    )
+    db.execute("DELETE FROM groups_ref WHERE subdivision_id = ?", (scope,))
+    db.execute("DELETE FROM teachers WHERE subdivision_id = ?", (scope,))
+    db.execute("DELETE FROM subjects WHERE subdivision_id = ?", (scope,))
+    db.execute("DELETE FROM classrooms WHERE subdivision_id = ?", (scope,))
 
 
 def import_lessons(lessons: list[dict], *, replace: bool) -> Catalog:
     db = get_db()
+    subdivision = db.execute(
+        "SELECT id FROM subdivisions ORDER BY id LIMIT 1"
+    ).fetchone()
+    if subdivision is None:
+        raise RuntimeError("Сначала создайте подразделение.")
+    subdivision_id = subdivision["id"]
     if replace:
-        wipe_schedule_data(db)
+        wipe_schedule_data(db, subdivision_id)
 
-    catalog = Catalog(db)
+    catalog = Catalog(db, subdivision_id)
     seen_slots: set[tuple] = set()
 
     for item in lessons:
@@ -554,12 +593,13 @@ def import_lessons(lessons: list[dict], *, replace: bool) -> Catalog:
         db.execute(
             """
             INSERT INTO lessons (
-                group_id, teacher_id, teacher2_id, subject_id,
+                subdivision_id, group_id, teacher_id, teacher2_id, subject_id,
                 classroom_id, classroom2_id,
                 weekday, period, week, lesson_type, note
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
+                subdivision_id,
                 group_id,
                 teacher_id,
                 teacher2_id,

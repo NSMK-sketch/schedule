@@ -2248,3 +2248,77 @@ html[data-theme="dark"] .toast {
 .schedule-wrap {
     -webkit-user-drag: none;
 }
+
+.side-subdivision {
+    display: grid;
+    gap: 4px;
+    margin: 0 0 12px;
+    color: var(--sidebar-muted);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.side-subdivision select {
+    width: 100%;
+    min-height: 34px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--sidebar-2);
+    color: var(--sidebar-text);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-transform: none;
+}
+
+.accounts-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 16px;
+    padding: 8px 0 24px;
+}
+
+.accounts-card {
+    display: grid;
+    gap: 12px;
+    padding: 16px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+}
+
+.accounts-card-head,
+.accounts-inline,
+.accounts-form-actions,
+.accounts-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.accounts-form {
+    display: grid;
+    gap: 10px;
+}
+
+.accounts-form fieldset {
+    display: grid;
+    gap: 6px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+}
+
+.accounts-list {
+    display: grid;
+    gap: 8px;
+}
+
+.accounts-row {
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--surface-2, transparent);
+}

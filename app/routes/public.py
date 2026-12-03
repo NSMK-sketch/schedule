@@ -42,28 +42,59 @@ def _serialize_public_lesson(row):
     }
 
 
+def _public_subdivision():
+    subdivision_id = request.args.get("subdivision_id", type=int)
+    if not subdivision_id:
+        return None, (jsonify({"error": "Выберите подразделение."}), 400)
+    row = get_db().execute(
+        "SELECT id, name FROM subdivisions WHERE id = ?",
+        (subdivision_id,),
+    ).fetchone()
+    if row is None:
+        return None, (jsonify({"error": "Подразделение не найдено."}), 404)
+    return row, None
+
+
+@public_bp.get("/subdivisions")
+def public_subdivisions():
+    rows = get_db().execute(
+        "SELECT id, name FROM subdivisions ORDER BY name, id"
+    ).fetchall()
+    return jsonify([{"id": row["id"], "name": row["name"]} for row in rows])
+
+
 @public_bp.get("/groups")
 def public_groups():
+    subdivision, error = _public_subdivision()
+    if error:
+        return error
     db = get_db()
     rows = db.execute(
         """
         SELECT id, name, speciality, course
         FROM groups_ref
+        WHERE subdivision_id = ?
         ORDER BY course, name
-        """
+        """,
+        (subdivision["id"],),
     ).fetchall()
     return jsonify([_serialize_group(row) for row in rows])
 
 
 @public_bp.get("/teachers")
 def public_teachers():
+    subdivision, error = _public_subdivision()
+    if error:
+        return error
     db = get_db()
     rows = db.execute(
         """
         SELECT id, full_name, short_name
         FROM teachers
+        WHERE subdivision_id = ?
         ORDER BY full_name
-        """
+        """,
+        (subdivision["id"],),
     ).fetchall()
     return jsonify(
         [
@@ -79,6 +110,9 @@ def public_teachers():
 
 @public_bp.get("/teacher-schedule")
 def public_teacher_schedule():
+    subdivision, error = _public_subdivision()
+    if error:
+        return error
     teacher_id = request.args.get("teacher_id", type=int)
     week = request.args.get("week", type=int)
     if not teacher_id:
@@ -86,12 +120,16 @@ def public_teacher_schedule():
     if week not in (1, 2, None):
         return jsonify({"error": "Неделя должна быть 1 или 2."}), 400
 
-    changes = substitutions_for_teacher(teacher_id)
+    changes = substitutions_for_teacher(
+        teacher_id, subdivision_id=subdivision["id"]
+    )
     if changes is None:
         return jsonify({"error": "Преподаватель не найден."}), 404
 
     lessons = []
-    for item in list_lessons(week=week, teacher_id=teacher_id):
+    for item in list_lessons(
+        week=week, teacher_id=teacher_id, subdivision_id=subdivision["id"]
+    ):
         payload = _serialize_public_lesson(item)
         secondary = (
             item["teacher2_id"] is not None
@@ -115,6 +153,9 @@ def public_teacher_schedule():
 
 @public_bp.get("/schedule")
 def public_schedule():
+    subdivision, error = _public_subdivision()
+    if error:
+        return error
     group_id = request.args.get("group_id", type=int)
     week = request.args.get("week", type=int)
 
@@ -128,15 +169,19 @@ def public_schedule():
         """
         SELECT id, name, speciality, course
         FROM groups_ref
-        WHERE id = ?
+        WHERE id = ? AND subdivision_id = ?
         """,
-        (group_id,),
+        (group_id, subdivision["id"]),
     ).fetchone()
     if group is None:
         return jsonify({"error": "Группа не найдена."}), 404
 
-    lessons = list_lessons(week=week, group_id=group_id)
-    changes = substitutions_for_group(group["id"], group["name"])
+    lessons = list_lessons(
+        week=week, group_id=group_id, subdivision_id=subdivision["id"]
+    )
+    changes = substitutions_for_group(
+        group["id"], group["name"], subdivision_id=subdivision["id"]
+    )
     return jsonify(
         {
             "group": _serialize_group(group),

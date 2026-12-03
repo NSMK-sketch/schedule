@@ -23,8 +23,11 @@ const BELL = {
 };
 
 const STORAGE_KEY = "nsmk_student_group_id";
+const SUBDIVISION_KEY = "nsmk_student_subdivision_id";
 
 const state = {
+    subdivisions: [],
+    subdivisionId: "",
     groups: [],
     groupId: "",
     week: 1,
@@ -92,6 +95,27 @@ function writeGroupToUrl(groupId) {
         url.searchParams.delete("group_id");
     }
     window.history.replaceState({}, "", url);
+}
+
+function queryWithSubdivision(path) {
+    const joiner = path.includes("?") ? "&" : "?";
+    return `${path}${joiner}subdivision_id=${encodeURIComponent(state.subdivisionId)}`;
+}
+
+function fillSubdivisions() {
+    const select = $("#subdivision-select");
+    select.innerHTML = '<option value="">Выберите подразделение…</option>';
+    state.subdivisions.forEach((item) => {
+        const option = document.createElement("option");
+        option.value = String(item.id);
+        option.textContent = item.name;
+        select.append(option);
+    });
+    const exists = state.subdivisions.some((item) => String(item.id) === state.subdivisionId);
+    if (!exists) {
+        state.subdivisionId = "";
+    }
+    select.value = state.subdivisionId;
 }
 
 function fillGroups() {
@@ -340,7 +364,9 @@ async function loadSchedule() {
     root.innerHTML = `<div class="loading-state">Загрузка расписания…</div>`;
     try {
         const data = await api(
-            `/api/public/schedule?group_id=${encodeURIComponent(state.groupId)}&week=${state.week}`,
+            queryWithSubdivision(
+                `/api/public/schedule?group_id=${encodeURIComponent(state.groupId)}&week=${state.week}`,
+            ),
         );
         state.group = data.group;
         state.lessons = data.lessons || [];
@@ -377,6 +403,17 @@ function startParamText(value) {
     return "";
 }
 
+function subdivisionIdFromStartParam(startParam) {
+    const match = /^s_(\d+)$/.exec(startParam || "");
+    if (!match) {
+        return "";
+    }
+    const subdivisionId = match[1];
+    return state.subdivisions.some((item) => String(item.id) === subdivisionId)
+        ? subdivisionId
+        : "";
+}
+
 function groupIdFromStartParam(startParam) {
     const match = /^g_(\d+)$/.exec(startParam || "");
     if (!match) {
@@ -408,6 +445,30 @@ async function readMaxLaunch() {
     return startParamText(data.start_param) || fromApp;
 }
 
+async function setSubdivision(subdivisionId) {
+    state.subdivisionId = subdivisionId ? String(subdivisionId) : "";
+    if (state.subdivisionId) {
+        localStorage.setItem(SUBDIVISION_KEY, state.subdivisionId);
+    } else {
+        localStorage.removeItem(SUBDIVISION_KEY);
+    }
+    $("#subdivision-select").value = state.subdivisionId;
+    state.groups = state.subdivisionId
+        ? await api(queryWithSubdivision("/api/public/groups"))
+        : [];
+    const previousGroup = state.groupId;
+    fillGroups();
+    if (state.groupId !== previousGroup) {
+        if (state.groupId) {
+            localStorage.setItem(STORAGE_KEY, state.groupId);
+        } else {
+            localStorage.removeItem(STORAGE_KEY);
+        }
+        writeGroupToUrl(state.groupId);
+    }
+    await loadSchedule();
+}
+
 function setGroup(groupId) {
     state.groupId = groupId ? String(groupId) : "";
     if (state.groupId) {
@@ -434,7 +495,30 @@ async function init() {
     const fromStorage = localStorage.getItem(STORAGE_KEY) || "";
 
     try {
-        state.groups = await api("/api/public/groups");
+        state.subdivisions = await api("/api/public/subdivisions");
+    } catch (error) {
+        $("#schedule-root").innerHTML =
+            `<div class="error-state">${esc(error.message)}</div>`;
+        return;
+    }
+
+    const fromStartSubdivision = subdivisionIdFromStartParam(startParam);
+    const storedSubdivision = localStorage.getItem(SUBDIVISION_KEY) || "";
+    state.subdivisionId =
+        fromStartSubdivision ||
+        (state.subdivisions.some((item) => String(item.id) === storedSubdivision)
+            ? storedSubdivision
+            : "") ||
+        (state.subdivisions[0] ? String(state.subdivisions[0].id) : "");
+    if (state.subdivisionId) {
+        localStorage.setItem(SUBDIVISION_KEY, state.subdivisionId);
+    }
+    fillSubdivisions();
+
+    try {
+        state.groups = state.subdivisionId
+            ? await api(queryWithSubdivision("/api/public/groups"))
+            : [];
     } catch (error) {
         $("#schedule-root").innerHTML =
             `<div class="error-state">${esc(error.message)}</div>`;
@@ -445,6 +529,12 @@ async function init() {
     const fromStart = groupIdFromStartParam(startParam);
     state.groupId = fromStart || fromUrl || fromStorage || "";
 
+    $("#subdivision-select").addEventListener("change", (event) => {
+        setSubdivision(event.target.value).catch((error) => {
+            $("#schedule-root").innerHTML =
+                `<div class="error-state">${esc(error.message)}</div>`;
+        });
+    });
     $("#group-select").addEventListener("change", (event) => {
         setGroup(event.target.value);
     });

@@ -2,6 +2,7 @@ from flask import Blueprint, jsonify, request, session
 from werkzeug.security import check_password_hash
 
 from app.database import get_db
+from app.services.scope import scope_payload
 
 
 auth_bp = Blueprint("auth", __name__)
@@ -30,12 +31,14 @@ def login():
         username=user["username"],
         role=user["role"],
     )
+    scope = scope_payload()
 
     return jsonify(
         {
             "id": user["id"],
             "username": user["username"],
             "role": user["role"],
+            **scope,
         }
     )
 
@@ -57,5 +60,6 @@ def me():
             "id": session["user_id"],
             "username": session["username"],
             "role": session["role"],
+            **scope_payload(),
         }
     )

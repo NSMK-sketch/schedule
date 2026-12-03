@@ -15,7 +15,7 @@ from app.services.xlsx_writer import (
 )
 
 
-def _list_groups(group_ids: list[int] | None) -> list[dict]:
+def _list_groups(group_ids: list[int] | None, subdivision_id: int) -> list[dict]:
     db = get_db()
     if group_ids:
         placeholders = ",".join("?" for _ in group_ids)
@@ -23,10 +23,10 @@ def _list_groups(group_ids: list[int] | None) -> list[dict]:
             f"""
             SELECT id, name, speciality, course
             FROM groups_ref
-            WHERE id IN ({placeholders})
+            WHERE subdivision_id = ? AND id IN ({placeholders})
             ORDER BY course, name
             """,
-            group_ids,
+            [subdivision_id, *group_ids],
         ).fetchall()
         by_id = {row["id"]: dict(row) for row in rows}
         return [by_id[gid] for gid in group_ids if gid in by_id]
@@ -35,8 +35,10 @@ def _list_groups(group_ids: list[int] | None) -> list[dict]:
         """
         SELECT id, name, speciality, course
         FROM groups_ref
+        WHERE subdivision_id = ?
         ORDER BY course, name
-        """
+        """,
+        (subdivision_id,),
     ).fetchall()
     return [dict(row) for row in rows]
 
@@ -251,14 +253,17 @@ def export_schedule_xlsx(
     subject_id: int | None = None,
     query: str = "",
     draft_id: int | None = None,
+    subdivision_id: int | None = None,
 ) -> tuple[bytes, str]:
     """Return (xlsx_bytes, filename) for filtered schedule."""
-    groups = _list_groups(group_ids)
+    if subdivision_id is None:
+        raise ValueError("Выберите подразделение.")
+    groups = _list_groups(group_ids, subdivision_id)
     if not groups:
         raise ValueError("Нет групп для экспорта по выбранным фильтрам.")
 
     slot_filters = teacher_id is not None or subject_id is not None or bool(query)
-    lessons = list_lessons(draft_id=draft_id)
+    lessons = list_lessons(draft_id=draft_id, subdivision_id=subdivision_id)
     allowed = {int(group["id"]) for group in groups}
     lessons = [
         lesson

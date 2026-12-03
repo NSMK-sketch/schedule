@@ -12,8 +12,13 @@
         </button>
     </div>
 
+    <label class="side-subdivision" id="subdivision-switcher">
+        <span>Подразделение</span>
+        <select id="subdivision-select" aria-label="Подразделение"></select>
+    </label>
+
     <nav class="side-nav">
-        <div class="side-section side-directories admin-only" id="side-directories">
+        <div class="side-section side-directories edit-only" id="side-directories">
             <button class="side-accordion" id="directories-toggle" type="button" aria-expanded="false">
                 <span class="side-ico">▤</span>
                 <span>Справочники</span>
@@ -47,12 +52,12 @@
             <span class="side-ico">▦</span>
             Расписание
         </button>
-        <button class="side-link admin-only" data-view="drafts" type="button">
+        <button class="side-link edit-only" data-view="drafts" type="button">
             <span class="side-ico">✎</span>
             Черновики
             <span class="side-count" data-count="drafts">0</span>
         </button>
-        <a class="side-link admin-only" href="/admin/changes">
+        <a class="side-link edit-only" href="/admin/changes">
             <span class="side-ico">⇄</span>
             Замены
         </a>
@@ -67,8 +72,8 @@
 
             <button id="print-button" class="side-action" type="button">Печать</button>
             <button id="export-excel-button" class="side-action" type="button">В Excel</button>
-            <button id="copy-week-button" class="side-action admin-only" type="button">Копировать неделю</button>
-            <button id="add-lesson-button" class="side-action side-action-primary admin-only" type="button">+ Новое занятие</button>
+            <button id="copy-week-button" class="side-action edit-only" type="button">Копировать неделю</button>
+            <button id="add-lesson-button" class="side-action side-action-primary edit-only" type="button">+ Новое занятие</button>
 
             <div class="side-section-title side-teachers-title">
                 Преподаватели
@@ -80,6 +85,11 @@
             </label>
             <div id="teachers-panel-list" class="side-teachers-list"></div>
         </div>
+
+        <button class="side-link admin-only" data-view="accounts" type="button">
+            <span class="side-ico">У</span>
+            Учётные записи
+        </button>
     </nav>
 
     <div class="sidebar-bottom">
