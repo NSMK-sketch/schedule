@@ -12,7 +12,6 @@ from app.services.xlsx_reader import (
     read_xlsx_rows,
 )
 
-
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 DEFAULT_IMPORT_FILES = {

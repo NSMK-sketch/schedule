@@ -267,7 +267,8 @@ def perform_install(data):
             return error
         max_values = configured
 
-    connection = sqlite3.connect(current_app.config["DATABASE"], timeout=5)
+    # Use consistent timeout settings with the rest of the app
+    connection = sqlite3.connect(current_app.config["DATABASE"], timeout=30)
     try:
         connection.execute("BEGIN IMMEDIATE")
         if connection.execute(

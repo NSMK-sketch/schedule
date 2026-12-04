@@ -8,8 +8,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 RUN useradd --create-home --uid 1000 --shell /bin/sh app \
-    && mkdir -p /data /opt/seed \
-    && chown app:app /data
+    && mkdir -p /data /opt/seed
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
@@ -21,9 +20,10 @@ COPY --chown=app:app wsgi.py run.py ./
 COPY instance/schedule.seed.db /opt/seed/schedule.db
 COPY docker-entrypoint.sh /docker-entrypoint.sh
 
+# Initialize the seed database with proper permissions
 RUN python -c "from app.database import remove_default_credentials_from_path; remove_default_credentials_from_path('/opt/seed/schedule.db')" \
     && chmod 755 /docker-entrypoint.sh \
-    && chown app:app /opt/seed/schedule.db
+    && chown -R app:app /opt/seed /data
 
 EXPOSE 8000
 

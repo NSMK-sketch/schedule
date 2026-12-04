@@ -413,6 +413,8 @@ def _rebuild_scoped_table(db, table_name, create_sql, copy_with, copy_without, d
         return
     db.commit()
     db.execute("PRAGMA foreign_keys = OFF")
+    # Удаляем старую временную таблицу, если осталась от предыдущего запуска
+    db.execute(f"DROP TABLE IF EXISTS {table_name}_scope_old")
     db.execute(f"ALTER TABLE {table_name} RENAME TO {table_name}_scope_old")
     db.execute(create_sql)
     old_columns = _columns(db, f"{table_name}_scope_old")
@@ -436,6 +438,9 @@ def _fix_broken_scope_fks(db):
         sql = _table_sql(db, table_name)
         if not sql or "classrooms_scope_old" not in sql:
             continue
+        
+        # Удаляем старые временные таблицы, если остались от предыдущих запусков
+        db.execute(f"DROP TABLE IF EXISTS {table_name}_tmp")
         
         # Получаем список колонок из текущей (сломанной) таблицы
         cols = [row[1] for row in db.execute(f"PRAGMA table_info({table_name})").fetchall()]
@@ -768,10 +773,10 @@ def init_db(app):
     database_dir = os.path.dirname(os.path.abspath(app.config["DATABASE"]))
     os.makedirs(database_dir, exist_ok=True)
 
-    db = sqlite3.connect(app.config["DATABASE"])
+    db = sqlite3.connect(app.config["DATABASE"], timeout=30)
     try:
         db.execute("PRAGMA foreign_keys = ON")
-        db.execute("PRAGMA busy_timeout = 5000")
+        db.execute("PRAGMA busy_timeout = 30000")  # 30 seconds
         db.execute("PRAGMA journal_mode = WAL").fetchone()
         db.executescript(SCHEMA)
         _migrate_schema(db)
@@ -794,10 +799,12 @@ def init_db(app):
 
 def get_db():
     if "db" not in g:
-        g.db = sqlite3.connect(current_app.config["DATABASE"], timeout=5)
+        # Increased timeout for containerized environment with WAL mode
+        g.db = sqlite3.connect(current_app.config["DATABASE"], timeout=30)
         g.db.row_factory = sqlite3.Row
         g.db.execute("PRAGMA foreign_keys = ON")
-        g.db.execute("PRAGMA busy_timeout = 5000")
+        g.db.execute("PRAGMA busy_timeout = 30000")  # 30 seconds
+        g.db.execute("PRAGMA journal_mode = WAL")
     return g.db
 
 

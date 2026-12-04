@@ -1,8 +1,9 @@
 import sqlite3
+import sys
 import tempfile
 from pathlib import Path
 
-from flask import Blueprint, Response, jsonify, request
+from flask import Blueprint, Response, current_app, jsonify, request
 
 from app.database import get_db
 from app.services.csv_exchange import CSV_COLUMNS, export_csv, import_csv
@@ -623,6 +624,7 @@ def delete_reference(name, item_id):
 
     db = get_db()
     subdivision_id = active_subdivision_id()
+    
     existing = db.execute(
         f"SELECT id FROM {TABLES[name]} WHERE id = ? AND subdivision_id = ?",
         (item_id, subdivision_id),
@@ -706,9 +708,9 @@ def delete_reference(name, item_id):
         return jsonify(
             {"error": "Нельзя удалить запись: она используется в расписании."}
         ), 409
-    except Exception as exc:  # <--- ДОБАВИТЬ ЭТОТ БЛОК
+    except Exception as exc:
         db.rollback()
-        print(f"!!! КРИТИЧЕСКАЯ ОШИБКА УДАЛЕНИЯ {name}/{item_id}: {type(exc).__name__}: {exc}")
+        app.logger.error(f"Critical error during delete {name}/{item_id}: {type(exc).__name__}: {exc}")
         return jsonify({"error": "Внутренняя ошибка сервера."}), 500
     if cursor.rowcount == 0:
         return jsonify({"error": "Запись не найдена."}), 404
